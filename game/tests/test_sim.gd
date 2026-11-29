@@ -1079,7 +1079,28 @@ func _packed(wd: World, rifles: int, tanks: int, gx: int, gy: int) -> PackedInt3
 		ids.append(wd.add_unit(0, Tables.U_RIFLES if k < rifles else Tables.U_TANK, gx + ring[k].x, gy + ring[k].y))
 	wd.order_move(0, ids, gx, gy, false)
 	check_eq(_settle(wd, ids, 600).size(), ids.size(), "the clump gathers")
-	return ids
+	# The bundle proper: a unit left standing apart from the rest (it does
+	# happen) is no part of it, and is taken away.
+	var at := {}
+	for i in ids:
+		at[Vector2i(wd.u_x[i], wd.u_y[i])] = true
+	var bundle: PackedInt32Array = []
+	for i in ids:
+		var touching := 0
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				if at.has(Vector2i(wd.u_x[i] + dx, wd.u_y[i] + dy)):
+					touching += 1
+		var shared := 0
+		for j in ids:
+			if j != i and wd.u_x[j] == wd.u_x[i] and wd.u_y[j] == wd.u_y[i]:
+				shared += 1
+		if touching > 1 or shared > 0:
+			bundle.append(i)
+		else:
+			wd._kill_unit(i, -1, -1)
+	check(bundle.size() >= ids.size() - 2, "nearly all of it stands packed")
+	return bundle
 
 
 ## The middle of the units' bounding box, as an order aims a body.
@@ -1281,3 +1302,58 @@ func test_in_a_fight_the_healthy_front_steps_up_so_the_rear_can_fire() -> void:
 			stop2 = wd2.u_x[tanks2[0]]
 	if wd2.u_hp[tanks2[0]] > 0:
 		check_eq(wd2.u_x[tanks2[0]], stop2, "a hurt tank holds its ground")
+
+
+func test_a_scattered_selection_gathers_before_it_marches() -> void:
+	var wd := World.new(MapData.blank(64, 64), 2)
+	var ids: PackedInt32Array = []
+	for k in 10:
+		ids.append(wd.add_unit(0, Tables.U_RIFLES, 4 + k * 6, 6 + (k % 3) * 9))
+	# Two of the twelve happen to stand together; the rest are far apart.
+	ids.append(wd.add_unit(0, Tables.U_RIFLES, 30, 40))
+	ids.append(wd.add_unit(0, Tables.U_RIFLES, 31, 40))
+	wd.order_move(0, ids, 30, 30, false)
+	wd.step()
+	var marching := 0
+	for i in ids:
+		if wd.u_march[i] != 0:
+			marching += 1
+	check_eq(marching, 0, "mostly scattered: no one marches, each makes its own way")
+	check_eq(_settle(wd, ids, 900).size(), ids.size(), "they come together at the point")
+	wd.order_move(0, ids, 44, 40, false)
+	wd.step()
+	marching = 0
+	for i in ids:
+		if wd.u_march[i] != 0:
+			marching += 1
+	check_eq(marching, ids.size(), "packed now, the next order is a march")
+
+
+func test_a_file_of_units_is_not_a_packed_bundle() -> void:
+	for diagonal: bool in [false, true]:
+		var wd := World.new(MapData.blank(64, 64), 2)
+		var ids: PackedInt32Array = []
+		for k in 9:
+			ids.append(wd.add_unit(0, Tables.U_RIFLES, 10 + k, 12 + (k if diagonal else 0)))
+		wd.order_move(0, ids, 40, 30, false)
+		wd.step()
+		var marching := 0
+		for i in ids:
+			if wd.u_march[i] != 0:
+				marching += 1
+		check_eq(marching, 0, "units in one straight line do not march as a body")
+
+
+func test_units_standing_a_cell_apart_do_not_march() -> void:
+	var wd := World.new(MapData.blank(64, 64), 2)
+	var ids: PackedInt32Array = []
+	# A rectangle of soldiers with a gap between each and the next.
+	for k in 12:
+		ids.append(wd.add_unit(0, Tables.U_RIFLES, 10 + (k % 4) * 2, 12 + (k / 4) * 2))
+	wd.order_move(0, ids, 40, 30, false)
+	wd.step()
+	var marching := 0
+	for i in ids:
+		if wd.u_march[i] != 0:
+			marching += 1
+	check_eq(marching, 0, "a spaced rectangle is not packed: each makes its own way")

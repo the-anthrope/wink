@@ -12,7 +12,7 @@ const BLD_REF := 100000
 const PATHS_PER_TICK := 4
 const FIELD_GROUP := 3      ## A group this big moves on a shared flow field.
 const MARCH_SLACK := 3      ## Cells beyond a close-standing clump's own room that still count as part of it.
-const MARCH_LINK := 2       ## Units this many cells apart, or nearer, belong to one clump.
+const MARCH_LINK := 1       ## Units in the same or touching cells belong to one clump: a gap between them breaks it.
 const MARCH_WAIT := 8       ## Ticks at most a body waits for its members to finish the step they are on.
 const MARCH_RINGS := 14     ## How far from the goal a second body may be set down.
 const PRESS_CELLS := 2      ## Cells at most a fighting unit steps up to let the rear in, for one target.
@@ -2083,7 +2083,8 @@ func _march_mate_in(i: int, n: int) -> bool:
 ## way is clear, its body's number]. A unit whose place at the far end is
 ## not open ground is left out (it is sent to the goal the usual way); one
 ## whose straight way is barred keeps its place and finds its own way to
-## it. Nothing is returned for units on their own or a goal out of reach.
+## it. Nothing is returned for units on their own, a goal out of reach, or
+## a selection of which less than half stands in clumps.
 func _march_plan(list: Array[int], x: int, y: int, goal_for: Dictionary) -> Dictionary:
 	var plan := {}
 	if list.size() < 2:
@@ -2117,7 +2118,7 @@ func _march_plan(list: Array[int], x: int, y: int, goal_for: Dictionary) -> Dict
 							seen[o] = true
 							clump.append(o)
 		var core := _march_core(clump)
-		if core.size() >= 2:
+		if core.size() >= 2 and not _march_line(core):
 			var x0 := w
 			var x1 := -1
 			var y0 := h
@@ -2187,6 +2188,10 @@ func _march_plan(list: Array[int], x: int, y: int, goal_for: Dictionary) -> Dict
 			dy = best / w - cy
 		reach = maxi(reach, maxi(absi(cx + dx - x), absi(cy + dy - y)) + int(body["half"]))
 		_march_body(units, dx, dy, no, claimed, plan)
+	# A selection that is mostly scattered does not march at all: its units
+	# come together at the goal one by one first, and march from then on.
+	if plan.size() * 2 < list.size():
+		return {}
 	return plan
 
 
@@ -2219,6 +2224,40 @@ func _march_core(clump: Array[int]) -> Array[int]:
 		if maxi(absi(u_x[i] - mx), absi(u_y[i] - my)) <= reach:
 			core.append(i)
 	return core
+
+
+## Whether the units stand in a line (along a row, a column or a diagonal,
+## three cells or more and at least three times as long as wide): a file of
+## units is not a packed bundle, and does not march as one.
+func _march_line(units: Array[int]) -> bool:
+	var cells := {}
+	var x0 := 1 << 20
+	var x1 := -(1 << 20)
+	var y0 := x0
+	var y1 := x1
+	var u0 := x0
+	var u1 := x1
+	var v0 := x0
+	var v1 := x1
+	for i in units:
+		var x := u_x[i]
+		var y := u_y[i]
+		cells[y * w + x] = true
+		x0 = mini(x0, x)
+		x1 = maxi(x1, x)
+		y0 = mini(y0, y)
+		y1 = maxi(y1, y)
+		u0 = mini(u0, x + y)
+		u1 = maxi(u1, x + y)
+		v0 = mini(v0, x - y)
+		v1 = maxi(v1, x - y)
+	if cells.size() < 3:
+		return false
+	var ex := x1 - x0 + 1
+	var ey := y1 - y0 + 1
+	var eu := u1 - u0 + 1
+	var ev := v1 - v0 + 1
+	return mini(ex, ey) * 3 <= maxi(ex, ey) or mini(eu, ev) * 3 <= maxi(eu, ev)
 
 
 ## How many of a body's units would stand on open ground no other body
