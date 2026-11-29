@@ -949,7 +949,7 @@ func _fill() -> void:
 			# does not offer is left out altogether.
 			var list: Array[int] = []
 			for type in Tables.BUILD_ORDER:
-				if wd.building_allowed(battle.side, type):
+				if _offered(type):
 					list.append(type)
 			for k in list.size():
 				var type := list[k]
@@ -979,6 +979,7 @@ func _fill() -> void:
 		_res_div.visible = _res_btn.visible
 	# Money that nothing can be bought with (a strike with no base) is not shown.
 	(_pills["funds"] as Control).visible = shown("funds") and money_matters()
+	(_pills["power"] as Control).visible = shown("power") and power_matters()
 	var any_tab := false
 	for t in _tabs.size():
 		_tabs[t].visible = _tab_shown(t)
@@ -1011,7 +1012,7 @@ func _tab_shown(t: int) -> bool:
 	match t:
 		TAB_BUILD:
 			for type in Tables.BUILD_ORDER:
-				if wd.building_allowed(s, type):
+				if _offered(type):
 					return true
 			return false
 		TAB_INF:
@@ -1026,6 +1027,34 @@ func _tab_shown(t: int) -> bool:
 
 ## Whether there is research to show: a Research Lab may be built or stands,
 ## and at least one project is offered in this operation.
+## Whether a building is offered in this battle: allowed, and so is what
+## it needs first (or one of those already stands). An Anti-Tank Gun is not
+## shown where no Armour Factory can ever be had.
+func _offered(type: int) -> bool:
+	var wd := battle.world
+	var s := battle.side
+	if not wd.building_allowed(s, type):
+		return false
+	var t := wd.bc_needs[type]
+	for k in 4:
+		if t < 0:
+			break
+		if not wd.building_allowed(s, t) and wd.count_buildings(s, t, true) == 0:
+			return false
+		t = wd.bc_needs[t]
+	return true
+
+
+## Whether power means anything in this battle: the side has a building,
+## or may build one. A strike with no base shows no power figure.
+func power_matters() -> bool:
+	var wd := battle.world
+	for b in wd.b_top:
+		if wd.b_hp[b] > 0 and wd.b_side[b] == battle.side:
+			return true
+	return _tab_shown(TAB_BUILD)
+
+
 ## Whether this battle has anything to spend money on: something to build,
 ## train or research. A strike with no base has not, and shows no funds.
 func money_matters() -> bool:
@@ -2563,6 +2592,7 @@ func _apply_lean() -> void:
 	_intel_div.visible = _intel_btn.visible
 	_time_div.visible = (_pills["time"] as Control).visible
 	(_pills["funds"] as Control).visible = shown("funds") and money_matters()
+	(_pills["power"] as Control).visible = shown("power") and power_matters()
 	# A rule only between two buttons on show.
 	for k in _pick_divs.size():
 		var before := false
@@ -3334,7 +3364,7 @@ func _fill_figures() -> void:
 		return
 	for key: String in _figs_tabs:
 		var tb: Tab = _figs_tabs[key]
-		tb.visible = shown(key) and (key != "funds" or money_matters())
+		tb.visible = shown(key) and (key != "funds" or money_matters()) and (key != "power" or power_matters())
 		tb.active = key == _figs_key
 		tb.queue_redraw()
 	for box: Control in [_figs_list, _figs_detail, _figs_action]:
@@ -3583,7 +3613,7 @@ func _figs_units() -> void:
 		_figs_tile(lim, "Research", "+%d" % res_cap, "DONE", null, "flask", UiKit.GREEN)
 	var base := _figs_group("BASE LIMITS  ·  A COMMAND POST ADDS HALF AGAIN")
 	for t: int in Tables.BUILD_ORDER:
-		if int(Tables.BUILDINGS[t].get("per_centre", 0)) <= 0 or not wd.building_allowed(s, t):
+		if int(Tables.BUILDINGS[t].get("per_centre", 0)) <= 0 or not _offered(t):
 			continue
 		var bc := wd.building_cap(s, t)
 		var bh := wd.building_count(s, t)
