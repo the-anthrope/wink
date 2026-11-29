@@ -1314,13 +1314,22 @@ func _payout() -> void:
 
 ## What the next payout will be for a side, for the HUD.
 func next_payout(s: int) -> int:
-	var pay := Tables.PAYOUT_BASE * (100 + s_mods[s][Tables.M_PAYOUT_PCT]) / 100 * s_income_pct[s] / 100
 	var total := 0
+	for share in payout_shares(s):
+		total += share
+	return total
+
+
+## What each finished High Command of a side will pay at the next payout:
+## the first in full, each further one less. For the HUD.
+func payout_shares(s: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var pay := Tables.PAYOUT_BASE * (100 + s_mods[s][Tables.M_PAYOUT_PCT]) / 100 * s_income_pct[s] / 100
 	for b in b_top:
 		if b_hp[b] > 0 and b_side[b] == s and b_type[b] == Tables.B_HQ and b_done[b] != 0:
-			total += pay
+			out.append(pay)
 			pay = pay * Tables.PAYOUT_FALLOFF_PCT / 100
-	return total
+	return out
 
 
 ## Oldest buildings are powered first; when supply runs short the newest
@@ -2860,13 +2869,26 @@ func centres(side: int) -> int:
 	return n
 
 
-## How many of a building the side may have: the per-centre limit times
-## its command centres, or -1 for no limit.
+## How many of a building the side may have, or -1 for no limit: the
+## full quota for its High Command and half as much again for each finished
+## Command Post, rounded down (barracks 4, then +2 a post; factories 2,
+## then +1). Command Posts are themselves limited this way: one post's half
+## of one rounds down, so a side holds one post besides its High Command.
+## That caps how far a base can creep across the map without a direct rule.
 func building_cap(side: int, type: int) -> int:
 	var per := int(Tables.BUILDINGS[type].get("per_centre", 0))
 	if per <= 0:
 		return -1
-	return per * maxi(1, centres(side))
+	var hqs := 0
+	var posts := 0
+	for b in b_top:
+		if b_hp[b] <= 0 or b_side[b] != side:
+			continue
+		if b_type[b] == Tables.B_HQ:
+			hqs += 1
+		elif b_type[b] == Tables.B_POST and b_done[b] != 0:
+			posts += 1
+	return (per * 2 * maxi(1, hqs) + per * posts) / 2
 
 
 ## How many of a building the side has, finished or not, leaving out one
@@ -3117,7 +3139,9 @@ func place_error(side: int, type: int, x: int, y: int, price: int = -1, ignore: 
 	if unlock and not building_unlocked(side, type):
 		return "Needs a %s first" % Tables.BUILDINGS[bc_needs[type]]["name"]
 	if not under_cap(side, type, ignore):
-		return "Limit reached: %d per command centre. A Command Post raises it" % int(Tables.BUILDINGS[type]["per_centre"])
+		if type == Tables.B_POST:
+			return "Limit reached: one Command Post"
+		return "Limit reached: %d. Each Command Post adds half as many again" % building_cap(side, type)
 	var size := bc_size[type]
 	if x < 0 or y < 0 or x + size > w or y + size > h:
 		return "Off the map"

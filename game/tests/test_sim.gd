@@ -768,9 +768,15 @@ func test_each_command_centre_allows_so_many_of_a_building() -> void:
 	for k in 4:
 		wd.add_building(0, Tables.B_BARRACKS, 9 + k * 3, 4, true)
 	check(wd.place_error(0, Tables.B_BARRACKS, 9, 9).begins_with("Limit reached"), "a fifth barracks is refused")
+	check_eq(wd.building_cap(0, Tables.B_POST), 1, "one command post")
 	wd.add_building(0, Tables.B_POST, 4, 10, true)
-	check_eq(wd.building_cap(0, Tables.B_BARRACKS), 8, "a command post doubles it")
+	check_eq(wd.building_cap(0, Tables.B_BARRACKS), 6, "a command post adds half: six barracks")
+	check_eq(wd.building_cap(0, Tables.B_WORKS), 3, "three factories")
+	check_eq(wd.building_cap(0, Tables.B_BUNKER), 15, "fifteen bunkers")
+	check_eq(wd.building_cap(0, Tables.B_LAB), 1, "half a lab rounds down")
 	check_eq(wd.place_error(0, Tables.B_BARRACKS, 9, 9), "", "so a fifth may go up")
+	check_eq(wd.building_cap(0, Tables.B_POST), 1, "but not a second post")
+	check(wd.place_error(0, Tables.B_POST, 20, 20).begins_with("Limit reached"), "a second post is refused")
 
 
 func test_without_power_guns_stop_and_production_slows() -> void:

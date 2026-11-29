@@ -180,9 +180,10 @@ const B_POST := 10
 ## buildable: false for buildings that only come with the map.
 ## tall: its view ignores line of sight.
 ## needs: a finished building of this type must exist first.
-## per_centre: how many of it each command centre (the High Command and
-## every finished Command Post) allows; 0 for no limit. The limit makes
-## a growing army push out and take ground instead of piling up at home.
+## per_centre: how many of it the High Command allows; each finished
+## Command Post adds half as many again, rounded down (World.building_cap);
+## 0 for no limit. The limit makes a growing army push out and take ground
+## instead of piling up at home, and caps how far a base can creep.
 const BUILDINGS: Array[Dictionary] = [
 	{"key": "hq", "per_centre": 0, "short": "Command", "buildable": false, "name": "High Command", "role": "Pays income and sets where you may build. Lose it and the battle is lost.", "cost": 600, "time": 400, "hp": 700, "size": 3, "energy": 0, "sight": 7, "weapon": -1, "needs": -1},
 	{"key": "power", "per_centre": 0, "buildable": true, "short": "Power", "name": "Power Plant", "role": "Supplies energy to other buildings.", "cost": 200, "time": 150, "hp": 300, "size": 2, "energy": 0, "sight": 4, "weapon": -1, "needs": -1},

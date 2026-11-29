@@ -1032,8 +1032,7 @@ func begin_place(type: int) -> void:
 		sfx.play("error")
 		return
 	if not world.under_cap(side, type):
-		hud.toast("Limit reached: %d %s per command centre. Build a Command Post for more" % [
-			int(Tables.BUILDINGS[type]["per_centre"]), String(Tables.BUILDINGS[type]["short"])], UiKit.RED)
+		hud.toast(world.place_error(side, type, -1, -1, -1, -1, false), UiKit.RED)
 		sfx.play("error")
 		return
 	view.ghost_type = type

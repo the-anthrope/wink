@@ -201,7 +201,6 @@ var _intel_btn: Control
 var _intel_div: Control
 var _intel_dot: Control               ## On INTEL: something new has been learned since it was last opened.
 var _intel_close: Control
-var _power_fix: Button                 ## Beside the figures while power is short: BUILD POWER PLANT.
 var _res_btn: Control                  ## RESEARCH, beside INTEL: opens the research screen.
 var _res_div: Control
 var _res: Control                      ## The research screen while open.
@@ -214,6 +213,17 @@ var _res_group: int = 0
 var _res_pick: int = -1
 var _res_paused := false               ## The screen paused the battle (and resumes it on closing).
 var _res_tick := 0.0
+var _figs: Control                     ## The figures screen (a pill's page) while open.
+var _figs_key: String = "funds"        ## Its page: funds, power, units or time.
+var _figs_paused := false              ## The screen paused the battle (and resumes it on closing).
+var _figs_tabs: Dictionary = {}        ## Page key -> its Tab.
+var _figs_title: Label
+var _figs_status: Label
+var _figs_list: VBoxContainer          ## The page's tiles, left.
+var _figs_detail: VBoxContainer        ## The page in words and figures, right.
+var _figs_action: VBoxContainer        ## Its one action, pinned at the foot.
+var _pill_press: String = ""           ## The pill held down, lit until let go.
+var _time_div: Control
 var _intel_known: Dictionary = {}     ## What the player has been shown (keys of facts).
 var _intel_scan_t: float = 0.0
 var _pause_btn: Control
@@ -347,15 +357,35 @@ func _stat(parent: Control, icon: String, icon_col: Color, caption: String) -> V
 	return col
 
 
-## One figure's pill in the top row; returns the row its icon and figure go in.
-func _pill(key: String) -> HBoxContainer:
+## One figure's pill in the top row (or, plateless, inside another strip);
+## returns the row its icon and figure go in. A tap opens its page on the
+## figures screen.
+func _pill(key: String, parent: Control = null) -> HBoxContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", UiKit.padded(UiKit.flat(UiKit.PANEL, UiKit.LINE, 8), 12, 6, 14, 6))
-	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_bar.add_child(p)
+	var plate := parent == null
+	var bg := UiKit.flat(UiKit.PANEL, UiKit.LINE, 8) if plate else UiKit.flat(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 8, 0)
+	p.add_theme_stylebox_override("panel", UiKit.padded(bg, 12, 6, 14, 6))
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	var host: Control = _bar if plate else parent
+	host.add_child(p)
 	p.draw.connect(func() -> void:
-		UiKit.sheen(p, Rect2(Vector2.ZERO, p.size), 0.6)
-		_draw_pill_light(key, p))
+		if plate:
+			UiKit.sheen(p, Rect2(Vector2.ZERO, p.size), 0.6)
+		_draw_pill_light(key, p)
+		if _pill_press == key:
+			p.draw_style_box(UiKit.flat(Color(1, 1, 1, 0.08), Color(1, 1, 1, 0.3), 8, 1), Rect2(Vector2.ZERO, p.size)))
+	p.gui_input.connect(func(e: InputEvent) -> void:
+		var mb := e as InputEventMouseButton
+		if mb == null or mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		p.accept_event()
+		if mb.pressed:
+			_pill_press = key
+		elif _pill_press == key:
+			_pill_press = ""
+			if Rect2(Vector2.ZERO, p.size).has_point(mb.position):
+				open_figures(key)
+		p.queue_redraw())
 	if key == "funds":
 		UiKit.accent(p)
 	var h := HBoxContainer.new()
@@ -449,36 +479,9 @@ func _build_top() -> void:
 	_units.add_theme_font_override("font", UiKit.num())
 	_units.custom_minimum_size.x = 52
 	_stat(_pill("units"), "unit", UiKit.DIM, "Units").add_child(_units)
-	_clock = UiKit.label("0:00", 21, UiKit.DIM, true)
-	_clock.add_theme_font_override("font", UiKit.num())
-	_clock.custom_minimum_size.x = 40
-	_stat(_pill("time"), "clock", UiKit.DIM, "Time").add_child(_clock)
-	# Short of power: one tap to place a Power Plant, under the power figure.
-	_power_fix = Button.new()
-	_power_fix.flat = true
-	_power_fix.focus_mode = Control.FOCUS_NONE
-	_power_fix.custom_minimum_size = Vector2(286, 48)
-	_power_fix.visible = false
-	_area.add_child(_power_fix)
-	_power_fix.draw.connect(func() -> void:
-		var r := Rect2(Vector2.ZERO, _power_fix.size)
-		var down := _power_fix.is_pressed()
-		_power_fix.draw_style_box(UiKit.flat(Color(0.14, 0.11, 0.05, 0.95) if not down else Color(0.3, 0.22, 0.07, 0.97), Color(UiKit.AMBER, 0.85), 2, 1), r)
-		UiKit.draw_icon(_power_fix, "bolt", Vector2(22, r.size.y * 0.5), 18.0, UiKit.AMBER)
-		_power_fix.draw_string(UiKit.bold_wide(), Vector2(40, r.size.y * 0.5 + 6.0), "BUILD POWER PLANT", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UiKit.AMBER.lightened(0.2))
-		var price := str(battle.world.price_building(battle.side, Tables.B_POWER))
-		var pf := UiKit.num()
-		var pw := pf.get_string_size(price, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
-		_power_fix.draw_string(pf, Vector2(r.size.x - 14.0 - pw, r.size.y * 0.5 + 6.0), price, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.93, 0.92, 0.87)))
-	_power_fix.pressed.connect(func() -> void:
-		battle.sfx.play("click")
-		_tab = TAB_BUILD
-		_card_closed = false
-		_fill()
-		if battle.world.building_allowed(battle.side, Tables.B_POWER):
-			battle.begin_place(Tables.B_POWER))
 
-	# INTEL and pause share one strip in the top-right corner.
+	# RESEARCH, INTEL, the battle clock and pause share one strip in the
+	# top-right corner: the time sits by the pause it goes with.
 	var strip := _strip(false)
 	strip.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	strip.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -523,6 +526,12 @@ func _build_top() -> void:
 	intel_btn.add_child(_intel_dot)
 	_intel_div = _divider(30)
 	sh.add_child(_intel_div)
+	_clock = UiKit.label("0:00", 21, UiKit.DIM, true)
+	_clock.add_theme_font_override("font", UiKit.num())
+	_clock.custom_minimum_size.x = 40
+	_stat(_pill("time", sh), "clock", UiKit.DIM, "Time").add_child(_clock)
+	_time_div = _divider(30)
+	sh.add_child(_time_div)
 	var pause := UiKit.IconButton.new("pause", "", Vector2(58, 52))
 	pause.bare = true
 	pause.pressed.connect(_show_pause)
@@ -1517,8 +1526,9 @@ func _process(dt: float) -> void:
 					break
 		if waiting and not _site_waiting:
 			battle.sfx.play("error", -6.0, 1.0)
+			if shown("power"):
+				toast("Low power: build a Power Plant", UiKit.AMBER)
 		_site_waiting = waiting
-		_power_fix.visible = (waiting or red) and shown("power") and shown("tab_build") and not battle.over
 		var cap := wd.unit_cap(s)
 		_units.text = "%d/%d" % [wd.s_units[s], cap]
 		_units_full = wd.s_units[s] >= cap
@@ -1584,8 +1594,6 @@ func _process(dt: float) -> void:
 	if _hint_panel.size.y > _hint_panel.get_combined_minimum_size().y + 1.0:
 		_hint_panel.reset_size()
 	_hint_panel.position = Vector2(0, _bar.size.y + 8.0)
-	if _power_fix != null and _power_fix.visible:
-		_power_fix.position = Vector2(_bar.size.x + 10.0, (_bar.size.y - _power_fix.size.y) * 0.5)
 	if _coach != null:
 		_apply_lean()
 		_update_coach()
@@ -1939,8 +1947,15 @@ func _centre(parent: Control) -> CenterContainer:
 	return c
 
 
-## Closes the pause menu, if it is open, and plays on.
+## Closes the pause menu (or the research or figures screen), if open,
+## and plays on.
 func close_pause() -> void:
+	if _figs != null and _figs.visible:
+		_close_figures()
+		return
+	if _res != null and _res.visible:
+		_close_research()
+		return
 	if _overlay != null and battle.paused:
 		_overlay.queue_free()
 		_overlay = null
@@ -2547,6 +2562,7 @@ func _apply_lean() -> void:
 			fresh.append(pieces[key][0])
 		_lean_on[key] = on
 	_intel_div.visible = _intel_btn.visible
+	_time_div.visible = (_pills["time"] as Control).visible
 	# A rule only between two buttons on show.
 	for k in _pick_divs.size():
 		var before := false
@@ -3195,6 +3211,493 @@ func _minimap_troops() -> Dictionary:
 	var whole := Rect2(_minimap.global_position - global_position, _minimap.size)
 	box.position = box.position.clamp(whole.position, whole.end - box.size)
 	return {"rect": box, "mark": "ui"}
+
+
+# --- Figures in full: each pill's page --------------------------------------------
+
+const FIG_PAGES := [["funds", "FUNDS", "coin"], ["power", "POWER", "bolt"], ["units", "UNITS", "unit"], ["time", "TIME", "clock"]]
+
+
+## Opens the figures screen on a pill's page (funds, power, units, time).
+## The battle waits while it is open, as it does for research.
+func open_figures(key: String) -> void:
+	if battle.over:
+		return
+	battle.sfx.play("click")
+	if _figs == null:
+		_build_figures()
+	_figs_key = key
+	_figs.visible = true
+	if not battle.paused:
+		battle.set_paused(true)
+		_figs_paused = true
+	if _coach != null:
+		move_child(_coach, get_child_count() - 1)
+	_fill_figures()
+
+
+func _close_figures() -> void:
+	if _figs == null or not _figs.visible:
+		return
+	battle.sfx.play("click")
+	_figs.visible = false
+	if _figs_paused:
+		battle.set_paused(false)
+		_figs_paused = false
+
+
+func _build_figures() -> void:
+	_figs = Control.new()
+	_figs.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_figs.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_figs)
+	_figs.add_child(UiKit.backdrop(0.78, 0.6, 2.4, 0.6))
+	var m := MarginContainer.new()
+	m.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for side in ["left", "right"]:
+		m.add_theme_constant_override("margin_" + side, 40)
+	m.add_theme_constant_override("margin_top", 24)
+	m.add_theme_constant_override("margin_bottom", 24)
+	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_figs.add_child(m)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UiKit.padded(UiKit.flat(Color(0.045, 0.053, 0.058, 0.97), Color(1, 1, 1, 0.1), 10, 1, 16), 24, 18, 24, 20))
+	m.add_child(panel)
+	UiKit.accent(panel, UiKit.AMBER, 40.0, 12.0)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	panel.add_child(v)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 16)
+	v.add_child(head)
+	_figs_title = UiKit.label("FUNDS", 30, UiKit.INK)
+	_figs_title.add_theme_font_override("font", UiKit.title_font())
+	head.add_child(_figs_title)
+	_figs_status = UiKit.label("", 16, UiKit.DIM)
+	_figs_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_figs_status.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(_figs_status)
+	var close := UiKit.IconButton.new("close", "", Vector2(56, 56))
+	close.pressed.connect(_close_figures)
+	head.add_child(close)
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 0)
+	v.add_child(tabs)
+	_figs_tabs.clear()
+	for pg: Array in FIG_PAGES:
+		var key := String(pg[0])
+		var tb := Tab.new(String(pg[1]), String(pg[2]))
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.pressed.connect(func() -> void:
+			battle.sfx.play("click")
+			_figs_key = key
+			_fill_figures())
+		tabs.add_child(tb)
+		_figs_tabs[key] = tb
+	var rule := ColorRect.new()
+	rule.color = Color(1, 1, 1, 0.08)
+	rule.custom_minimum_size = Vector2(0, 1)
+	v.add_child(rule)
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 24)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(body)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(scroll)
+	_figs_list = VBoxContainer.new()
+	_figs_list.add_theme_constant_override("separation", 10)
+	_figs_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_figs_list)
+	var plate := PanelContainer.new()
+	plate.add_theme_stylebox_override("panel", UiKit.padded(UiKit.flat(Color(0.03, 0.035, 0.04, 0.9), Color(1, 1, 1, 0.08), 8), 18, 16, 18, 16))
+	plate.custom_minimum_size.x = 380
+	body.add_child(plate)
+	var dv := VBoxContainer.new()
+	dv.add_theme_constant_override("separation", 10)
+	plate.add_child(dv)
+	var dscroll := ScrollContainer.new()
+	dscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	dscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	dv.add_child(dscroll)
+	_figs_detail = VBoxContainer.new()
+	_figs_detail.add_theme_constant_override("separation", 10)
+	_figs_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dscroll.add_child(_figs_detail)
+	_figs_action = VBoxContainer.new()
+	dv.add_child(_figs_action)
+
+
+func _fill_figures() -> void:
+	if _figs == null or not _figs.visible:
+		return
+	for key: String in _figs_tabs:
+		var tb: Tab = _figs_tabs[key]
+		tb.visible = shown(key)
+		tb.active = key == _figs_key
+		tb.queue_redraw()
+	for box: Control in [_figs_list, _figs_detail, _figs_action]:
+		for ch in box.get_children():
+			box.remove_child(ch)
+			ch.queue_free()
+	for pg: Array in FIG_PAGES:
+		if String(pg[0]) == _figs_key:
+			_figs_title.text = String(pg[1])
+	match _figs_key:
+		"funds":
+			_figs_funds()
+		"power":
+			_figs_power()
+		"units":
+			_figs_units()
+		_:
+			_figs_time()
+
+
+func _figs_set_status(text: String, col: Color) -> void:
+	_figs_status.text = text
+	_figs_status.add_theme_color_override("font_color", col)
+
+
+## A titled group of tiles on the page; returns its grid.
+func _figs_group(title: String) -> GridContainer:
+	if _figs_list.get_child_count() > 0:
+		_figs_list.add_child(_vgap(6))
+	_figs_list.add_child(UiKit.caption(title, 13, UiKit.DIM))
+	var g := GridContainer.new()
+	var room := get_viewport_rect().size.x - 80.0 - 48.0 - 380.0 - 24.0 - 14.0
+	g.columns = clampi(int((room + 10.0) / 168.0), 2, 5)
+	g.add_theme_constant_override("h_separation", 10)
+	g.add_theme_constant_override("v_separation", 10)
+	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_figs_list.add_child(g)
+	return g
+
+
+func _figs_tile(g: GridContainer, title: String, value: String, sub: String, pic: Texture2D = null, glyph: String = "",
+		col: Color = UiKit.INK, sub_col: Color = UiKit.DIM) -> FigTile:
+	var t := FigTile.new()
+	t.title = title
+	t.value = value
+	t.sub = sub
+	t.pic = pic
+	t.glyph = glyph
+	t.value_col = col
+	t.sub_col = sub_col
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	g.add_child(t)
+	return t
+
+
+## The page's headline: a caption over one big figure.
+func _figs_big(cap: String, figure: String, col: Color) -> void:
+	_figs_detail.add_child(UiKit.caption(cap, 13, UiKit.DIM))
+	var v := UiKit.label(figure, 46, col, true)
+	v.add_theme_font_override("font", UiKit.num())
+	_figs_detail.add_child(v)
+
+
+func _figs_meter(k: float, col: Color) -> void:
+	var mt := Meter.new(6.0)
+	mt.color = col
+	mt.value = clampf(k, 0.0, 1.0)
+	mt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_figs_detail.add_child(mt)
+
+
+func _figs_text(t: String, col: Color = Color(UiKit.INK, 0.9)) -> void:
+	var l := UiKit.label(t, 16, col)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 340
+	_figs_detail.add_child(l)
+
+
+## A row of small captioned figures: [caption, figure, colour?] each.
+func _figs_facts(facts: Array) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 26)
+	_figs_detail.add_child(row)
+	for f: Array in facts:
+		var fv := VBoxContainer.new()
+		fv.add_theme_constant_override("separation", -2)
+		fv.add_child(UiKit.caption(String(f[0]), 13, UiKit.DIM))
+		var c: Color = f[2] if f.size() > 2 else UiKit.INK
+		var val := UiKit.label(String(f[1]), 22, c, true)
+		val.add_theme_font_override("font", UiKit.num())
+		fv.add_child(val)
+		row.add_child(fv)
+
+
+## The page's one action, or the reason it cannot be taken.
+func _figs_button(text: String, why: String, act: Callable) -> void:
+	var go := UiKit.primary(text if why == "" else why.to_upper(), 19, Vector2(0, 62))
+	go.disabled = why != ""
+	go.pressed.connect(act)
+	_figs_action.add_child(go)
+
+
+## Closes the screen and starts placing a building from the BUILD tab.
+func _figs_place(type: int) -> void:
+	_close_figures()
+	_tab = TAB_BUILD
+	_card_closed = false
+	_fill()
+	battle.begin_place(type)
+
+
+func _figs_funds() -> void:
+	var wd := battle.world
+	var s := battle.side
+	var tps := Tables.TICKS_PER_SEC
+	var every := Tables.PAYOUT_TICKS / tps
+	var left := Tables.PAYOUT_TICKS - wd.tick % Tables.PAYOUT_TICKS
+	var in_secs := (left + tps - 1) / tps
+	var next := wd.next_payout(s)
+	_figs_set_status("Next payout  +%d in %ds" % [next, in_secs], UiKit.GREEN)
+	var g := _figs_group("INCOME  ·  EVERY %d SECONDS" % every)
+	var shares := wd.payout_shares(s)
+	for k in shares.size():
+		_figs_tile(g, "High Command" if k == 0 else "High Command %d" % (k + 1), "+%d" % shares[k],
+			"EACH PAYOUT" if k == 0 else "LESS FOR EACH MORE", Icons.buildings.get(Tables.B_HQ), "", UiKit.GREEN)
+	var bonus := wd.s_mods[s][Tables.M_PAYOUT_PCT]
+	if bonus > 0:
+		_figs_tile(g, "Research", "+%d%%" % bonus, "ON EVERY PAYOUT", null, "flask", UiKit.GREEN)
+	if shares.is_empty():
+		_figs_tile(g, "No High Command", "0", "NO INCOME", null, "alert", UiKit.RED)
+	var a := _figs_group("THIS BATTLE")
+	_figs_tile(a, "Earned", UiKit.money(wd.s_earned[s]), "FROM PAYOUTS", null, "coin", UiKit.AMBER)
+	_figs_tile(a, "Destroyed", UiKit.money(wd.s_kill_value[s]), "ENEMY VALUE", null, "def", UiKit.INK)
+	_figs_tile(a, "Lost", UiKit.money(wd.s_lost_value[s]), "YOUR VALUE", null, "alert", UiKit.RED if wd.s_lost_value[s] > 0 else UiKit.INK)
+	_figs_big("FUNDS", UiKit.money(wd.s_money[s]), UiKit.INK)
+	_figs_meter(1.0 - float(left) / float(Tables.PAYOUT_TICKS), Color(UiKit.AMBER, 0.85))
+	_figs_facts([["Next payout", "+%d" % next, UiKit.GREEN], ["In", "%ds" % in_secs], ["Most held", UiKit.money(Tables.MONEY_CAP)]])
+	_figs_text("Your High Command pays every %d seconds. Funds stop growing at %s, so spend them: barracks, factories and research all wait on money." % [every, UiKit.money(Tables.MONEY_CAP)], UiKit.DIM)
+
+
+func _figs_power() -> void:
+	var wd := battle.world
+	var s := battle.side
+	var demand := wd.energy_demand(s)
+	var supply := wd.s_supply[s]
+	var short := demand - supply
+	var n := Tables.BUILDINGS.size()
+	var have := PackedInt32Array()
+	var off := PackedInt32Array()
+	var waiting := PackedInt32Array()
+	have.resize(n)
+	off.resize(n)
+	waiting.resize(n)
+	var plant_sites := 0
+	for b in wd.b_top:
+		if wd.b_hp[b] <= 0 or wd.b_side[b] != s:
+			continue
+		var t := wd.b_type[b]
+		if t == Tables.B_POWER and wd.b_done[b] == 0:
+			plant_sites += 1
+			continue
+		have[t] += 1
+		if wd.b_done[b] != 0 and wd.bc_energy[t] > 0 and wd.b_powered[b] == 0:
+			off[t] += 1
+		if wd.waits_for_power(b):
+			waiting[t] += 1
+	if short > 0:
+		_figs_set_status("Short by %d" % short, UiKit.RED)
+	else:
+		_figs_set_status("%d spare" % -short, UiKit.GREEN)
+	var plant := Tables.PLANT_POWER + wd.s_mods[s][Tables.M_PLANT_POWER]
+	var sup := _figs_group("SUPPLY")
+	if have[Tables.B_HQ] > 0:
+		_figs_tile(sup, "High Command", "+%d" % (Tables.HQ_POWER * have[Tables.B_HQ]), "BUILT IN", Icons.buildings.get(Tables.B_HQ), "", UiKit.CYAN)
+	var psub := "%d BUILT" % have[Tables.B_POWER]
+	if plant_sites > 0:
+		psub += "  ·  %d GOING UP" % plant_sites
+	_figs_tile(sup, "Power Plant", "+%d" % (plant * have[Tables.B_POWER]), psub, Icons.buildings.get(Tables.B_POWER), "", UiKit.CYAN)
+	var use := _figs_group("DEMAND")
+	var any := false
+	for t in n:
+		var e := wd.bc_energy[t]
+		if have[t] == 0 or e <= 0:
+			continue
+		any = true
+		var sub := "%d × %d EACH" % [have[t], e]
+		var sc := UiKit.DIM
+		if off[t] > 0:
+			sub = "%d SWITCHED OFF" % off[t]
+			sc = UiKit.RED
+		elif waiting[t] > 0:
+			sub = "%d SITE%s WAITING" % [waiting[t], "S" if waiting[t] > 1 else ""]
+			sc = UiKit.AMBER
+		_figs_tile(use, String(Tables.BUILDINGS[t].get("short", Tables.BUILDINGS[t]["name"])), "-%d" % (e * have[t]), sub,
+			Icons.buildings.get(t), "", UiKit.INK, sc)
+	if not any:
+		use.add_child(UiKit.label("Nothing draws power yet.", 16, UiKit.DIM))
+	_figs_big("USED / SUPPLIED", "%d / %d" % [demand, supply], UiKit.RED if short > 0 else UiKit.INK)
+	_figs_meter(float(demand) / float(maxi(1, supply)), UiKit.RED if short > 0 else UiKit.CYAN)
+	_figs_facts([["Supplied", str(supply), UiKit.CYAN], ["Used", str(demand)], ["Short" if short > 0 else "Spare", str(absi(short)), UiKit.RED if short > 0 else UiKit.GREEN]])
+	if short > 0:
+		_figs_text("You are short by %d. The newest buildings switch off first: their guns stop and their production slows, and building sites wait. A Power Plant gives %d." % [short, plant], UiKit.AMBER)
+	else:
+		_figs_text("Each Power Plant gives %d. When use passes supply, the newest buildings switch off first, so build plants ahead of barracks and guns." % plant, UiKit.DIM)
+	var why := ""
+	if not wd.building_allowed(s, Tables.B_POWER) or not shown("tab_build"):
+		why = "Not in this operation"
+	_figs_button("BUILD POWER PLANT  ·  %s" % UiKit.money(wd.price_building(s, Tables.B_POWER)), why,
+		func() -> void: _figs_place(Tables.B_POWER))
+
+
+func _figs_units() -> void:
+	var wd := battle.world
+	var s := battle.side
+	var cap := wd.unit_cap(s)
+	var count := wd.s_units[s]
+	if count >= cap:
+		_figs_set_status("Unit limit reached", UiKit.AMBER)
+	else:
+		_figs_set_status("Room for %d more" % (cap - count), UiKit.DIM)
+	var by := PackedInt32Array()
+	by.resize(Tables.UNITS.size())
+	for u in wd.u_top:
+		if wd.u_hp[u] > 0 and wd.u_side[u] == s:
+			by[wd.u_cls[u]] += 1
+	var army := _figs_group("IN THE FIELD")
+	var any := false
+	for c in Tables.UNITS.size():
+		if by[c] == 0:
+			continue
+		any = true
+		_figs_tile(army, String(Tables.UNITS[c]["name"]), "×%d" % by[c], "", Icons.units.get(c))
+	if not any:
+		army.add_child(UiKit.label("No units in the field.", 16, UiKit.DIM))
+	var posts := 0
+	for b in wd.b_top:
+		if wd.b_hp[b] > 0 and wd.b_side[b] == s and wd.b_type[b] == Tables.B_POST and wd.b_done[b] != 0:
+			posts += 1
+	var post_cap := wd.building_cap(s, Tables.B_POST)
+	var lim := _figs_group("UNIT LIMIT")
+	_figs_tile(lim, "High Command", "%d" % Tables.UNIT_CAP, "FIELDS", Icons.buildings.get(Tables.B_HQ))
+	_figs_tile(lim, "Command Post", "+%d" % Tables.POST_UNIT_CAP, "%d OF %d BUILT" % [posts, post_cap], Icons.buildings.get(Tables.B_POST), "",
+		UiKit.GREEN if posts > 0 else UiKit.INK)
+	var res_cap := wd.s_mods[s][Tables.M_UNIT_CAP]
+	if res_cap > 0:
+		_figs_tile(lim, "Research", "+%d" % res_cap, "DONE", null, "flask", UiKit.GREEN)
+	var base := _figs_group("BASE LIMITS  ·  A COMMAND POST ADDS HALF AGAIN")
+	for t: int in Tables.BUILD_ORDER:
+		if int(Tables.BUILDINGS[t].get("per_centre", 0)) <= 0 or not wd.building_allowed(s, t):
+			continue
+		var bc := wd.building_cap(s, t)
+		var bh := wd.building_count(s, t)
+		var full := bh >= bc
+		_figs_tile(base, String(Tables.BUILDINGS[t].get("short", Tables.BUILDINGS[t]["name"])), "%d/%d" % [bh, bc],
+			"FULL" if full else "%d MORE" % (bc - bh), Icons.buildings.get(t), "", UiKit.AMBER if full else UiKit.INK,
+			UiKit.AMBER if full else UiKit.DIM)
+	_figs_big("IN THE FIELD / LIMIT", "%d / %d" % [count, cap], UiKit.AMBER if count >= cap else UiKit.INK)
+	_figs_meter(float(count) / float(maxi(1, cap)), UiKit.AMBER if count >= cap else UiKit.GREEN)
+	_figs_facts([["In the field", str(count)], ["Limit", str(cap)], ["Most", str(Tables.UNIT_CAP_MAX)]])
+	var per_b := int(Tables.BUILDINGS[Tables.B_BARRACKS]["per_centre"])
+	var per_w := int(Tables.BUILDINGS[Tables.B_WORKS]["per_centre"])
+	_figs_text("Your High Command fields %d. A Command Post adds %d, and half again of every building limit: %d barracks become %d, %d factories %d. You may hold one Command Post." % [
+		Tables.UNIT_CAP, Tables.POST_UNIT_CAP, per_b, per_b + per_b / 2, per_w, per_w + per_w / 2], UiKit.DIM)
+	var why := ""
+	if not wd.building_allowed(s, Tables.B_POST) or not shown("tab_build"):
+		why = "Not in this operation"
+	elif not wd.building_unlocked(s, Tables.B_POST):
+		why = "Needs a %s first" % Tables.BUILDINGS[wd.bc_needs[Tables.B_POST]]["name"]
+	elif not wd.under_cap(s, Tables.B_POST):
+		why = "One Command Post at most"
+	_figs_button("BUILD COMMAND POST  ·  %s" % UiKit.money(wd.price_building(s, Tables.B_POST)), why,
+		func() -> void: _figs_place(Tables.B_POST))
+
+
+func _figs_time() -> void:
+	var wd := battle.world
+	var s := battle.side
+	var secs := battle.elapsed_seconds()
+	var m := wd.mission
+	var timer_left := -1
+	if m != null and m.flags.has("timer_until"):
+		timer_left = maxi(0, (int(m.flags["timer_until"]) - wd.tick) / Tables.TICKS_PER_SEC)
+	if timer_left > 0:
+		_figs_set_status("%s %s" % [String(m.flags.get("timer_text", "Time left")), Campaign.clock(timer_left)], UiKit.AMBER)
+	else:
+		_figs_set_status("Battle time %s" % Campaign.clock(secs), UiKit.DIM)
+	if m != null and not m.objectives.is_empty():
+		_figs_list.add_child(UiKit.caption("OBJECTIVES", 13, UiKit.DIM))
+		for o: Dictionary in m.objectives:
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 10)
+			var done := bool(o["done"])
+			var failed := bool(o["failed"])
+			var mark := UiKit.label("✓" if done else ("✗" if failed else "◆"), 18, UiKit.GREEN if done else (UiKit.RED if failed else UiKit.AMBER), true)
+			mark.custom_minimum_size.x = 18
+			row.add_child(mark)
+			var t := UiKit.label(String(o["text"]), 18, Color(UiKit.INK, 0.5) if done or failed else UiKit.INK)
+			t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(t)
+			_figs_list.add_child(row)
+	var par := -1
+	if battle.mode == "campaign" and battle.level_id != "":
+		par = int(Campaign.level(battle.level_id).get("par", 600))
+		var g := _figs_group("STARS FOR A WIN")
+		for k in 3:
+			var need := par if k == 0 else (par * 3 / 2 if k == 1 else -1)
+			var tile := _figs_tile(g, ["Three stars", "Two stars", "One star"][k], Campaign.clock(need) if need > 0 else "ANY",
+				("%s LEFT" % Campaign.clock(need - secs)) if need > secs else ("PASSED" if need > 0 else "ALWAYS"))
+			tile.stars = 3 - k
+			if need > 0 and need <= secs:
+				tile.sub_col = UiKit.RED
+	var rec := _figs_group("RECORD")
+	_figs_tile(rec, "Trained", str(wd.s_built[s]), "UNITS", null, "army")
+	_figs_tile(rec, "Destroyed", str(wd.s_kills[s]), "ENEMY", null, "def", UiKit.GREEN)
+	_figs_tile(rec, "Lost", str(wd.s_lost[s]), "YOURS", null, "alert", UiKit.RED if wd.s_lost[s] > 0 else UiKit.INK)
+	_figs_big("BATTLE TIME", Campaign.clock(secs), UiKit.INK)
+	if timer_left > 0:
+		_figs_facts([[String(m.flags.get("timer_text", "Time left")).trim_suffix(":"), Campaign.clock(timer_left), UiKit.AMBER]])
+	if par > 0:
+		_figs_meter(float(secs) / float(par), UiKit.GREEN if secs <= par else UiKit.AMBER)
+		_figs_facts([["Par", Campaign.clock(par)], ["Two stars", Campaign.clock(par * 3 / 2)]])
+		_figs_text("Win by par for three stars, within half as long again for two. Time counts most in the score.", UiKit.DIM)
+	else:
+		_figs_text("Destroy the enemy High Command to win.", UiKit.DIM)
+
+
+## One figure on the figures screen: a picture (or a glyph, or stars), its
+## name, its figure and a line under it.
+class FigTile:
+	extends Control
+	var title: String = ""
+	var value: String = ""
+	var sub: String = ""
+	var pic: Texture2D
+	var glyph: String = ""
+	var stars: int = 0
+	var value_col: Color = UiKit.INK
+	var sub_col: Color = UiKit.DIM
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(158, 136)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var rect := Rect2(Vector2.ZERO, size)
+		draw_style_box(UiKit.flat(Color(0.07, 0.085, 0.09, 0.95), Color(1, 1, 1, 0.1), 6, 1), rect)
+		var well := Rect2(Vector2(8, 8), Vector2(size.x - 16, size.y - 60))
+		if pic != null:
+			var side := minf(well.size.x, well.size.y) + 8.0
+			draw_texture_rect(pic, Rect2(well.get_center() - Vector2(side, side) * 0.5, Vector2(side, side)), false)
+		elif stars > 0:
+			for k in 3:
+				MenuKit.star(self, well.get_center() + Vector2((k - 1) * 28.0, 0), 11.0, UiKit.AMBER if k < stars else Color(0.4, 0.44, 0.46), k < stars)
+		elif glyph != "":
+			UiKit.draw_icon(self, glyph, well.get_center(), 34.0, Color(value_col, 0.8))
+		var nf := UiKit.num()
+		var vw := nf.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x
+		var base := size.y - 30.0
+		draw_string(nf, Vector2(size.x - 10.0 - vw, base + 1.0), value, HORIZONTAL_ALIGNMENT_LEFT, -1, 21, value_col)
+		draw_string(UiKit.semi(), Vector2(10, base), title, HORIZONTAL_ALIGNMENT_LEFT, maxf(20.0, size.x - 26.0 - vw), 15, UiKit.INK)
+		if sub != "":
+			draw_string(UiKit.caps(), Vector2(10, size.y - 10.0), sub, HORIZONTAL_ALIGNMENT_LEFT, size.x - 20.0, 12, sub_col)
 
 
 # --- Research: a screen of its own --------------------------------------------------

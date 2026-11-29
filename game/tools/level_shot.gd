@@ -6,6 +6,7 @@ extends SceneTree
 ##   (add --phone-ui after the action for the phone's larger interface)
 ##
 ## Actions: research (a lab, a project under way, the research screen open), build (open the build tab),
+## figures=<funds|power|units|time> (the features set-up, then that pill's page open),
 ## place (the build tab with a power plant being placed),
 ## hold (open the long-hold menu on the High Command, or the first building),
 ## wall (the long-hold menu on a wall), unpower (remove your power plants),
@@ -91,6 +92,16 @@ func _jump_lesson(n: int) -> void:
 
 func _act() -> void:
 	var wd := _battle.world
+	if _action.begins_with("figures="):
+		# A pill's page on the figures screen ("figures=power"), after the
+		# "features" set-up so every page has something to show.
+		var page := _action.trim_prefix("figures=")
+		_action = "features"
+		_act()
+		for k in 30:
+			wd.step()
+		_battle.hud.open_figures(page)
+		return
 	if _action.begins_with("lesson="):
 		# "lesson=15+sel": with the whole force selected.
 		var arg := _action.trim_prefix("lesson=")
