@@ -1197,18 +1197,26 @@ func test_each_clump_of_a_selection_moves_as_a_body() -> void:
 	for i in all:
 		from[i] = Vector2i(wd.u_x[i], wd.u_y[i])
 	wd.order_move(0, all, 44, 30, false)
-	check_eq(_settle(wd, all, 1500).size(), all.size(), "everyone arrives")
+	# On the way each clump is a body of its own, whole.
+	for k in 80:
+		wd.step()
+	var marches := {}
 	for clump: PackedInt32Array in [a, b]:
 		var lead: Vector2i = Vector2i(wd.u_x[clump[0]], wd.u_y[clump[0]]) - from[clump[0]]
 		var whole := 0
 		for i in clump:
-			if Vector2i(wd.u_x[i], wd.u_y[i]) - from[i] == lead:
+			if Vector2i(wd.u_x[i], wd.u_y[i]) - from[i] == lead and wd.u_march[i] != 0:
 				whole += 1
-		check_eq(whole, clump.size(), "a clump far from the other still moves whole")
-	check_eq(_middle(wd, a), Vector2i(44, 30), "the larger clump takes the point ordered")
+		check_eq(whole, clump.size(), "a clump far from the other marches whole")
+		marches[wd.u_march[clump[0]]] = true
+	check_eq(marches.size(), 2, "as two marches, one for each clump")
+	check_eq(_settle(wd, all, 1500).size(), all.size(), "everyone arrives")
+	# At the end of its march each closes up: one close group round the point.
+	var st := _standing(wd, all)
+	check_eq(int(st[2]), 0, "the clumps end joined, no one apart")
+	check(int(st[0]) <= int(st[1]) + 1, "in the cells the whole group needs: %d for %d" % [st[0], st[1]])
 	for i in all:
-		check(maxi(absi(wd.u_x[i] - 44), absi(wd.u_y[i] - 30)) <= 8, "everyone ends by the point")
-	# No two bodies were set down on one another.
+		check(maxi(absi(wd.u_x[i] - 44), absi(wd.u_y[i] - 30)) <= 3, "everyone ends close round the point")
 	var inf_cells := {}
 	var veh_cells := {}
 	for i in all:

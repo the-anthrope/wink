@@ -2006,6 +2006,11 @@ func _advance(i: int) -> void:
 			# Near its place but not on it: on to the nearest free one first.
 			if far > 0 and u_ar[i] == 0 and _resettle(i):
 				return
+			# The end of a march: the body closes up round the point.
+			if u_march[i] != 0 and u_ar[i] == 0:
+				_close_up(i)
+				if u_need[i] != 0:
+					return
 			_go_idle(i)
 		return
 	var n := path[pi]
@@ -2882,6 +2887,92 @@ func _pack_plan(units: Array[int], gx: int, gy: int, taken: Dictionary, listed: 
 			veh_free.erase(best)
 			taken[best] = int(taken.get(best, 0)) + INF_SLOTS
 	return out
+
+
+## A body at the end of its march closes up: each of its units, the one
+## nearest the point ordered first, takes the free place nearest that point
+## if it is nearer than where the march set it down (a place no one stands
+## on or is bound for, on ground joined to the point). So a body set down
+## beside another closes the gap, one that was not round becomes so, and
+## bodies that marched apart end as one close group. Each body does this
+## when its own march ends. Called for the first of the body to arrive;
+## the rest are dealt with here and their march is over.
+func _close_up(i: int) -> void:
+	var id := u_march[i]
+	var side := u_side[i]
+	var gx := clampi(u_ax[i], 0, w - 1)
+	var gy := clampi(u_ay[i], 0, h - 1)
+	var n := w * h
+	var body: Array = []
+	var rings := 0
+	var any_inf := false
+	var any_veh := false
+	for o in u_top:
+		if u_hp[o] <= 0 or u_march[o] != id or u_side[o] != side:
+			continue
+		u_march[o] = 0
+		# Only those that have arrived, with nothing to shoot at.
+		if u_target[o] != -1 or u_need[o] != 0 or u_pi[o] < u_path[o].size() or u_x[o] != u_dx[o] or u_y[o] != u_dy[o]:
+			continue
+		var fx := absi(u_x[o] - gx)
+		var fy := absi(u_y[o] - gy)
+		body.append([fx * fx + fy * fy, o])
+		rings = maxi(rings, maxi(fx, fy))
+		if uc_kind[u_cls[o]] == Tables.KIND_INF:
+			any_inf = true
+		else:
+			any_veh = true
+	if body.is_empty() or rings == 0:
+		return
+	body.sort_custom(func(p: Array, q: Array) -> bool:
+		if int(p[0]) != int(q[0]):
+			return int(p[0]) < int(q[0])
+		return int(p[1]) < int(q[1]))
+	var order: PackedInt64Array = []
+	for yy in range(maxi(0, gy - rings), mini(h, gy + rings + 1)):
+		for xx in range(maxi(0, gx - rings), mini(w, gx + rings + 1)):
+			var c := yy * w + xx
+			if occ_bld[c] == 0 and (cost_inf[c] != 0 or cost_veh[c] != 0):
+				order.append(((xx - gx) * (xx - gx) + (yy - gy) * (yy - gy)) * n + c)
+	order.sort()
+	var inf_ground := _joined(order, cost_inf, gx, gy, rings) if any_inf else {}
+	var veh_ground := _joined(order, cost_veh, gx, gy, rings) if any_veh else {}
+	var held := _held_cells({}, side)
+	for item: Array in body:
+		var o: int = item[1]
+		var inf := uc_kind[u_cls[o]] == Tables.KIND_INF
+		var own := 1 if inf else INF_SLOTS
+		var here := u_y[o] * w + u_x[o]
+		held[here] = int(held.get(here, 0)) - own
+		var seat := -1
+		for packed in order:
+			if packed / n >= int(item[0]):
+				break
+			var c := packed % n
+			var used: int = held.get(c, 0)
+			if (inf_ground.has(c) and used < INF_SLOTS) if inf else (veh_ground.has(c) and used == 0):
+				seat = c
+				break
+		if seat < 0:
+			held[here] = int(held.get(here, 0)) + own
+			continue
+		held[seat] = int(held.get(seat, 0)) + own
+		u_dx[o] = seat % w
+		u_dy[o] = seat / w
+		u_gx[o] = u_dx[o]
+		u_gy[o] = u_dy[o]
+		u_path[o] = PackedInt32Array()
+		u_pi[o] = 0
+		u_field[o] = -1
+		u_need[o] = 1
+		u_avoid[o] = 0
+		u_stuck[o] = 0
+		u_wait[o] = 0
+		u_retry[o] = 0
+		u_best[o] = 1 << 20
+		u_retry_at[o] = 0
+		u_reach[o] = 0
+		u_settle[o] = 0
 
 
 ## The cells of `order` (cells packed with their distance, nearest the goal
