@@ -11,7 +11,10 @@ const MAX_PROJ := 256
 const BLD_REF := 100000
 const PATHS_PER_TICK := 4
 const FIELD_GROUP := 3      ## A group this big moves on a shared flow field.
-const MARCH_SLACK := 3      ## Cells beyond a close-standing group's own room that still count as gathered.
+const MARCH_SLACK := 3      ## Cells beyond a close-standing clump's own room that still count as part of it.
+const MARCH_LINK := 2       ## Units this many cells apart, or nearer, belong to one clump.
+const MARCH_WAIT := 8       ## Ticks at most a body waits for its members to finish the step they are on.
+const MARCH_RINGS := 14     ## How far from the goal a second body may be set down.
 const FIELD_BUDGET := 1400  ## Cells of flow field worked out per tick.
 const FIELD_MAX := 20
 const FIELD_INF := 1 << 28
@@ -955,17 +958,26 @@ func _do_move(side: int, ids: PackedInt32Array, x: int, y: int, attack: bool, ar
 			var kind := uc_kind[u_cls[i]]
 			if not goal_for.has(kind):
 				goal_for[kind] = _closest_reachable(kind, u_x[i], u_y[i], x, y)
-	# A gathered group keeps its shape and moves as one (see _march_plan);
-	# its places are spoken for before anyone else is given one.
+	# Every clump of close-by units keeps its shape and moves as one body
+	# (see _march_plan); their places are spoken for before anyone else is
+	# given one. A body keeps its slowest member's pace, and steps off when
+	# the members still on a step have finished it (they need not stand).
 	var plan := _march_plan(list, x, y, goal_for)
 	var taken := {}
-	var slowest := 0
+	var slowest := {}
+	var wait := {}
+	var bodies := 0
 	for i: int in plan:
 		var pc: int = plan[i][0]
 		taken[pc] = int(taken.get(pc, 0)) + (1 if uc_kind[u_cls[i]] == Tables.KIND_INF else INF_SLOTS)
 		if plan[i][2]:
-			slowest = maxi(slowest, _base_period(i))
-	_march_seq += 1
+			var no: int = plan[i][3]
+			bodies = maxi(bodies, no + 1)
+			slowest[no] = maxi(int(slowest.get(no, 0)), _base_period(i))
+			var busy := maxi(1, u_move_t[i])
+			if u_dep[i] > 0:
+				busy = maxi(busy, (u_dep[i] + 1) / 2 + 1)
+			wait[no] = maxi(int(wait.get(no, 1)), mini(busy, MARCH_WAIT))
 	for i in list:
 		var inf := uc_kind[u_cls[i]] == Tables.KIND_INF
 		var g: int = goal_for.get(uc_kind[u_cls[i]], y * w + x)
@@ -1004,8 +1016,11 @@ func _do_move(side: int, ids: PackedInt32Array, x: int, y: int, attack: bool, ar
 			u_pi[i] = 0
 			u_need[i] = 0
 			u_prem[i] = 0
-			u_march[i] = _march_seq
-			u_slow[i] = slowest - _base_period(i)
+			var no: int = plan[i][3]
+			u_march[i] = _march_seq + 1 + no
+			u_slow[i] = int(slowest[no]) - _base_period(i)
+			u_retry_at[i] = tick + int(wait[no])
+	_march_seq += bodies
 	# The rest of a group shares one flow field per kind of unit instead of
 	# working out a path each: everyone starts at once and flows round each other.
 	for kind in [Tables.KIND_INF, Tables.KIND_VEH]:
@@ -1900,6 +1915,8 @@ func _advance(i: int) -> void:
 	elif u_field[i] >= 0:
 		_follow_field(i)
 		return
+	if u_march[i] != 0 and tick < u_retry_at[i]:
+		return  # The body steps off together.
 	var path := u_path[i]
 	var pi := u_pi[i]
 	var order := u_order[i]
@@ -2020,6 +2037,8 @@ func _march_pull(i: int, n: int) -> bool:
 		# is due to step this tick.)
 		if e <= _step_i or u_march[e] != id or u_move_t[e] > 1 or u_need[e] != 0 or u_field[e] >= 0 or u_dep[e] > 0:
 			continue
+		if tick < u_retry_at[e]:
+			continue
 		if u_pi[e] >= u_path[e].size() or (u_order[e] != O_MOVE and u_target[e] != -1):
 			continue
 		_advance(e)
@@ -2041,15 +2060,17 @@ func _march_mate_in(i: int, n: int) -> bool:
 	return false
 
 
-## A gathered group moves as one body. The units standing in the group's
-## cluster (within the room a group that size takes up standing close, and
-## a little) each keep their place in it: the whole shape shifts so that
-## its middle comes to (x, y). Returned for each of them: [the cell it goes
-## to, the straight way there, whether that way is clear]. A unit whose
-## place at the far end is not open ground is left out (it is sent to the
-## goal the usual way); one whose straight way is barred keeps its place
-## and finds its own way to it. Nothing is returned for a single unit, a
-## scattered group, or a goal the group cannot reach.
+## Close-by units move as one body, standing or already on the move. The
+## units ordered are sorted into clumps (each within MARCH_LINK cells of
+## another of its clump; of a clump strung out, only its close-packed
+## middle counts). Every clump of two or more keeps its shape: the largest
+## shifts so that its middle comes to (x, y), and each other one is set
+## down whole beside it, on the side it comes from. Returned for each unit
+## of a body: [the cell it goes to, the straight way there, whether that
+## way is clear, its body's number]. A unit whose place at the far end is
+## not open ground is left out (it is sent to the goal the usual way); one
+## whose straight way is barred keeps its place and finds its own way to
+## it. Nothing is returned for units on their own or a goal out of reach.
 func _march_plan(list: Array[int], x: int, y: int, goal_for: Dictionary) -> Dictionary:
 	var plan := {}
 	if list.size() < 2:
@@ -2058,11 +2079,113 @@ func _march_plan(list: Array[int], x: int, y: int, goal_for: Dictionary) -> Dict
 		var g: int = goal_for[kind]
 		if maxi(absi(g % w - x), absi(g / w - y)) > 1:
 			return plan
+	# Clumps: chains of units no more than MARCH_LINK cells apart.
+	var at := {}
+	for i in list:
+		var key := u_y[i] * w + u_x[i]
+		if not at.has(key):
+			at[key] = []
+		(at[key] as Array).append(i)
+	var seen := {}
+	var bodies: Array = []
+	for i in list:
+		if seen.has(i):
+			continue
+		seen[i] = true
+		var clump: Array[int] = [i]
+		var head := 0
+		while head < clump.size():
+			var m := clump[head]
+			head += 1
+			for yy in range(maxi(0, u_y[m] - MARCH_LINK), mini(h, u_y[m] + MARCH_LINK + 1)):
+				for xx in range(maxi(0, u_x[m] - MARCH_LINK), mini(w, u_x[m] + MARCH_LINK + 1)):
+					for o: int in at.get(yy * w + xx, []):
+						if not seen.has(o):
+							seen[o] = true
+							clump.append(o)
+		var core := _march_core(clump)
+		if core.size() >= 2:
+			var x0 := w
+			var x1 := -1
+			var y0 := h
+			var y1 := -1
+			var low := core[0]
+			for m in core:
+				x0 = mini(x0, u_x[m])
+				x1 = maxi(x1, u_x[m])
+				y0 = mini(y0, u_y[m])
+				y1 = maxi(y1, u_y[m])
+				low = mini(low, m)
+			var cx := (x0 + x1) / 2
+			var cy := (y0 + y1) / 2
+			bodies.append({"units": core, "cx": cx, "cy": cy, "low": low,
+				"far": (cx - x) * (cx - x) + (cy - y) * (cy - y), "half": maxi(x1 - x0, y1 - y0) / 2 + 1})
+	# The largest body takes the goal itself; of equals, the nearer one.
+	bodies.sort_custom(func(p: Dictionary, q: Dictionary) -> bool:
+		var pn: int = (p["units"] as Array).size()
+		var qn: int = (q["units"] as Array).size()
+		if pn != qn:
+			return pn > qn
+		if int(p["far"]) != int(q["far"]):
+			return int(p["far"]) < int(q["far"])
+		return int(p["low"]) < int(q["low"]))
+	var claimed := {}
+	var reach := 0
+	for no in bodies.size():
+		var body: Dictionary = bodies[no]
+		var units: Array[int] = body["units"]
+		var cx: int = body["cx"]
+		var cy: int = body["cy"]
+		var dx := x - cx
+		var dy := y - cy
+		if no > 0:
+			# Set down whole beside those already placed: the nearest spot
+			# to where it comes from that holds all of it, ring by ring out
+			# from the goal (failing that, the spot that holds most of it).
+			var best := -1
+			var best_n := 0
+			var found := false
+			for d in range(1, reach + int(body["half"]) + MARCH_RINGS):
+				var ring: PackedInt64Array = []
+				for yy in range(y - d, y + d + 1):
+					if yy < 0 or yy >= h:
+						continue
+					var edge := yy == y - d or yy == y + d
+					var xx := x - d
+					while xx <= x + d:
+						if xx >= 0 and xx < w:
+							ring.append(((xx - cx) * (xx - cx) + (yy - cy) * (yy - cy)) * (w * h) + yy * w + xx)
+						xx += 1 if edge else 2 * d
+				ring.sort()
+				for packed in ring:
+					var c := packed % (w * h)
+					var fit := _march_fit(units, c % w - cx, c / w - cy, claimed)
+					if fit > best_n:
+						best_n = fit
+						best = c
+					if fit == units.size():
+						found = true
+						break
+				if found:
+					break
+			if best < 0 or best_n * 2 < units.size():
+				continue
+			dx = best % w - cx
+			dy = best / w - cy
+		reach = maxi(reach, maxi(absi(cx + dx - x), absi(cy + dy - y)) + int(body["half"]))
+		_march_body(units, dx, dy, no, claimed, plan)
+	return plan
+
+
+## The close-packed part of a clump: the units within the room a clump that
+## size takes up standing close (and a little) of its middle. A packed
+## clump is all of it; a column strung along a road is only its middle.
+func _march_core(clump: Array[int]) -> Array[int]:
 	var xs: PackedInt32Array = []
 	var ys: PackedInt32Array = []
 	var inf := 0
 	var veh := 0
-	for i in list:
+	for i in clump:
 		xs.append(u_x[i])
 		ys.append(u_y[i])
 		if uc_kind[u_cls[i]] == Tables.KIND_INF:
@@ -2073,29 +2196,38 @@ func _march_plan(list: Array[int], x: int, y: int, goal_for: Dictionary) -> Dict
 	ys.sort()
 	var mx := xs[xs.size() / 2]
 	var my := ys[ys.size() / 2]
-	# A group standing close fills a square of this many cells.
 	var cells := (inf + INF_SLOTS - 1) / INF_SLOTS + veh
 	var reach := 0
 	while (2 * reach + 1) * (2 * reach + 1) < cells:
 		reach += 1
 	reach += MARCH_SLACK
-	var members: Array[int] = []
-	var x0 := w
-	var x1 := -1
-	var y0 := h
-	var y1 := -1
-	for i in list:
+	var core: Array[int] = []
+	for i in clump:
 		if maxi(absi(u_x[i] - mx), absi(u_y[i] - my)) <= reach:
-			members.append(i)
-			x0 = mini(x0, u_x[i])
-			x1 = maxi(x1, u_x[i])
-			y0 = mini(y0, u_y[i])
-			y1 = maxi(y1, u_y[i])
-	if members.size() < 2:
-		return plan
-	var dx := x - (x0 + x1) / 2
-	var dy := y - (y0 + y1) / 2
-	# One line of steps for everyone, so all turn and step alike.
+			core.append(i)
+	return core
+
+
+## How many of a body's units would stand on open ground no other body
+## has claimed, were the body shifted by (dx, dy).
+func _march_fit(units: Array[int], dx: int, dy: int, claimed: Dictionary) -> int:
+	var fit := 0
+	for i in units:
+		var tx := u_x[i] + dx
+		var ty := u_y[i] + dy
+		if tx < 0 or ty < 0 or tx >= w or ty >= h:
+			continue
+		var t := ty * w + tx
+		var cost := cost_inf if uc_kind[u_cls[i]] == Tables.KIND_INF else cost_veh
+		if cost[t] != 0 and occ_bld[t] == 0 and not claimed.has(t):
+			fit += 1
+	return fit
+
+
+## Plans one body's shift by (dx, dy): each unit's place and the straight
+## way to it (see _march_plan), claiming the places.
+func _march_body(units: Array[int], dx: int, dy: int, no: int, claimed: Dictionary, plan: Dictionary) -> void:
+	# One line of steps for the whole body, so all turn and step alike.
 	var ax := absi(dx)
 	var ay := absi(dy)
 	var n := maxi(ax, ay)
@@ -2115,7 +2247,8 @@ func _march_plan(list: Array[int], x: int, y: int, goal_for: Dictionary) -> Dict
 			ey -= n
 		steps.append(stx)
 		steps.append(sty)
-	for i in members:
+	var mine := {}
+	for i in units:
 		var cost := cost_inf if uc_kind[u_cls[i]] == Tables.KIND_INF else cost_veh
 		var cx := u_x[i]
 		var cy := u_y[i]
@@ -2124,7 +2257,7 @@ func _march_plan(list: Array[int], x: int, y: int, goal_for: Dictionary) -> Dict
 		if tx < 0 or ty < 0 or tx >= w or ty >= h:
 			continue
 		var t := ty * w + tx
-		if cost[t] == 0 or occ_bld[t] != 0:
+		if cost[t] == 0 or occ_bld[t] != 0 or claimed.has(t):
 			continue
 		var path: PackedInt32Array = []
 		var clear := true
@@ -2145,8 +2278,10 @@ func _march_plan(list: Array[int], x: int, y: int, goal_for: Dictionary) -> Dict
 			path.append(c)
 			cx = nx
 			cy = ny
-		plan[i] = [t, path, clear]
-	return plan
+		plan[i] = [t, path, clear, no]
+		mine[t] = true
+	for t: int in mine:
+		claimed[t] = true
 
 
 ## A unit's step on open ground, in tenths of a tick.

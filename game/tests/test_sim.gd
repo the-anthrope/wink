@@ -1069,28 +1069,40 @@ func _settle(wd: World, ids: PackedInt32Array, ticks: int) -> Dictionary:
 	return rest
 
 
-func test_a_gathered_group_marches_as_one() -> void:
-	var wd := World.new(MapData.blank(64, 64), 2)
+## A clump standing close round (gx, gy): units put down far apart and
+## called in to the point, the usual way.
+func _packed(wd: World, rifles: int, tanks: int, gx: int, gy: int) -> PackedInt32Array:
+	var ring: Array[Vector2i] = [Vector2i(-9, -9), Vector2i(-4, -9), Vector2i(1, -9), Vector2i(6, -9), Vector2i(9, -4), Vector2i(9, 1),
+		Vector2i(9, 6), Vector2i(4, 9), Vector2i(-1, 9), Vector2i(-6, 9), Vector2i(-9, 4), Vector2i(-9, -1)]
 	var ids: PackedInt32Array = []
-	for k in 10:
-		ids.append(wd.add_unit(0, Tables.U_RIFLES, 6 + k * 2, 10 + (k % 3) * 2))
-	ids.append(wd.add_unit(0, Tables.U_TANK, 8, 20))
-	ids.append(wd.add_unit(0, Tables.U_TANK, 14, 20))
-	# Gathered at a point first, the usual way.
-	wd.order_move(0, ids, 14, 14, false)
-	check_eq(_settle(wd, ids, 600).size(), ids.size(), "the group gathers")
+	for k in rifles + tanks:
+		ids.append(wd.add_unit(0, Tables.U_RIFLES if k < rifles else Tables.U_TANK, gx + ring[k].x, gy + ring[k].y))
+	wd.order_move(0, ids, gx, gy, false)
+	check_eq(_settle(wd, ids, 600).size(), ids.size(), "the clump gathers")
+	return ids
+
+
+## The middle of the units' bounding box, as an order aims a body.
+func _middle(wd: World, ids: PackedInt32Array) -> Vector2i:
 	var x0 := 999
 	var x1 := -1
 	var y0 := 999
 	var y1 := -1
-	var from := {}
 	for i in ids:
-		from[i] = Vector3i(wd.u_x[i], wd.u_y[i], wd.u_slot[i])
 		x0 = mini(x0, wd.u_x[i])
 		x1 = maxi(x1, wd.u_x[i])
 		y0 = mini(y0, wd.u_y[i])
 		y1 = maxi(y1, wd.u_y[i])
-	var shift := Vector2i(40 - (x0 + x1) / 2, 22 - (y0 + y1) / 2)
+	return Vector2i((x0 + x1) / 2, (y0 + y1) / 2)
+
+
+func test_a_gathered_group_marches_as_one() -> void:
+	var wd := World.new(MapData.blank(64, 64), 2)
+	var ids := _packed(wd, 10, 2, 14, 14)
+	var from := {}
+	for i in ids:
+		from[i] = Vector3i(wd.u_x[i], wd.u_y[i], wd.u_slot[i])
+	var shift := Vector2i(40, 22) - _middle(wd, ids)
 	wd.order_move(0, ids, 40, 22, false)
 	wd.step()
 	var off := 0
@@ -1121,7 +1133,6 @@ func test_a_gathered_group_marches_as_one() -> void:
 	check_eq(moved, ids.size(), "each unit stands where it stood in the group, the group moved whole")
 	check_eq(last, first, "tanks and soldiers alike arrive in the same tick")
 	# A second order to the place they stand on moves no one.
-	var before := wd.state_hash()
 	wd.order_move(0, ids, 40, 22, false)
 	_settle(wd, ids, 5)
 	var same := 0
@@ -1129,30 +1140,18 @@ func test_a_gathered_group_marches_as_one() -> void:
 		if wd.u_x[i] == from[i].x + shift.x and wd.u_y[i] == from[i].y + shift.y:
 			same += 1
 	check_eq(same, ids.size(), "ordered to where it stands, the group stays put")
-	check(before != 0, "the world still answers")
 
 
 func test_a_march_goes_round_what_bars_part_of_it() -> void:
 	var wd := World.new(MapData.blank(64, 64), 2)
-	var ids: PackedInt32Array = []
-	for k in 12:
-		ids.append(wd.add_unit(0, Tables.U_RIFLES, 8 + k, 12))
-	wd.order_move(0, ids, 14, 14, false)
-	check_eq(_settle(wd, ids, 600).size(), ids.size(), "the group gathers")
+	var ids := _packed(wd, 12, 0, 14, 14)
 	var from := {}
-	var x0 := 999
-	var x1 := -1
-	var y0 := 999
-	var y1 := -1
 	for i in ids:
 		from[i] = Vector2i(wd.u_x[i], wd.u_y[i])
-		x0 = mini(x0, wd.u_x[i])
-		x1 = maxi(x1, wd.u_x[i])
-		y0 = mini(y0, wd.u_y[i])
-		y1 = maxi(y1, wd.u_y[i])
+	var mid := _middle(wd, ids)
 	# A building square in the way of the middle of the group.
-	wd.add_building(0, Tables.B_WORKS, 24, (y0 + y1) / 2 - 1, true)
-	var shift := Vector2i(40 - (x0 + x1) / 2, 14 - (y0 + y1) / 2)
+	wd.add_building(0, Tables.B_WORKS, 24, mid.y - 1, true)
+	var shift := Vector2i(40, 14) - mid
 	wd.order_move(0, ids, 40, 14, false)
 	check_eq(_settle(wd, ids, 1200).size(), ids.size(), "everyone arrives all the same")
 	var exact := 0
@@ -1162,3 +1161,73 @@ func test_a_march_goes_round_what_bars_part_of_it() -> void:
 			exact += 1
 		check(maxi(absi(wd.u_x[i] - want.x), absi(wd.u_y[i] - want.y)) <= 2, "a unit that went round still ends by its place")
 	check(exact >= ids.size() - 2, "the group keeps its shape past the building, %d of %d in place" % [exact, ids.size()])
+
+
+func test_each_clump_of_a_selection_moves_as_a_body() -> void:
+	var wd := World.new(MapData.blank(64, 64), 2)
+	var a := _packed(wd, 8, 0, 12, 12)
+	var b := _packed(wd, 5, 1, 12, 46)
+	var lone := wd.add_unit(0, Tables.U_RIFLES, 52, 6)
+	var all: PackedInt32Array = []
+	all.append_array(a)
+	all.append_array(b)
+	all.append(lone)
+	var from := {}
+	for i in all:
+		from[i] = Vector2i(wd.u_x[i], wd.u_y[i])
+	wd.order_move(0, all, 44, 30, false)
+	check_eq(_settle(wd, all, 1500).size(), all.size(), "everyone arrives")
+	for clump: PackedInt32Array in [a, b]:
+		var lead: Vector2i = Vector2i(wd.u_x[clump[0]], wd.u_y[clump[0]]) - from[clump[0]]
+		var whole := 0
+		for i in clump:
+			if Vector2i(wd.u_x[i], wd.u_y[i]) - from[i] == lead:
+				whole += 1
+		check_eq(whole, clump.size(), "a clump far from the other still moves whole")
+	check_eq(_middle(wd, a), Vector2i(44, 30), "the larger clump takes the point ordered")
+	for i in all:
+		check(maxi(absi(wd.u_x[i] - 44), absi(wd.u_y[i] - 30)) <= 8, "everyone ends by the point")
+	# No two bodies were set down on one another.
+	var inf_cells := {}
+	var veh_cells := {}
+	for i in all:
+		var c := wd.u_y[i] * wd.w + wd.u_x[i]
+		if wd.uc_kind[wd.u_cls[i]] == Tables.KIND_INF:
+			inf_cells[c] = int(inf_cells.get(c, 0)) + 1
+		else:
+			veh_cells[c] = int(veh_cells.get(c, 0)) + 1
+	for c: int in inf_cells:
+		check(int(inf_cells[c]) <= World.INF_SLOTS and not veh_cells.has(c), "no cell holds more than it may")
+	for c: int in veh_cells:
+		check_eq(int(veh_cells[c]), 1, "a vehicle has its cell to itself")
+
+
+func test_a_body_on_the_move_takes_a_new_order_as_one() -> void:
+	var wd := World.new(MapData.blank(64, 64), 2)
+	var ids := _packed(wd, 9, 2, 14, 14)
+	var from := {}
+	for i in ids:
+		from[i] = Vector2i(wd.u_x[i], wd.u_y[i])
+	wd.order_move(0, ids, 46, 14, false)
+	for k in 23:
+		wd.step()
+	var mid_step := 0
+	for i in ids:
+		if wd.u_move_t[i] > 0:
+			mid_step += 1
+	check(mid_step > 0, "the new order comes while they are stepping")
+	wd.order_move(0, ids, 30, 44, false)
+	var rest := _settle(wd, ids, 1200)
+	check_eq(rest.size(), ids.size(), "the body arrives")
+	var lead: Vector2i = Vector2i(wd.u_x[ids[0]], wd.u_y[ids[0]]) - from[ids[0]]
+	var whole := 0
+	var first := 1 << 30
+	var last := 0
+	for i in ids:
+		if Vector2i(wd.u_x[i], wd.u_y[i]) - from[i] == lead:
+			whole += 1
+		first = mini(first, int(rest.get(i, 0)))
+		last = maxi(last, int(rest.get(i, 0)))
+	check_eq(whole, ids.size(), "turned in mid-march, it keeps its shape")
+	check_eq(last, first, "and still arrives in one tick")
+	check_eq(_middle(wd, ids), Vector2i(30, 44), "at the new point")
