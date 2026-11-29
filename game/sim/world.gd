@@ -15,6 +15,7 @@ const MARCH_SLACK := 3      ## Cells beyond a close-standing clump's own room th
 const MARCH_LINK := 1       ## Units in the same or touching cells belong to one clump: a gap between them breaks it.
 const MARCH_WAIT := 8       ## Ticks at most a body waits for its members to finish the step they are on.
 const MARCH_RINGS := 14     ## How far from the goal a second body may be set down.
+const SETTLE_TRIES := 4     ## Times a unit kept off its place looks for the nearest free one, for one order.
 const PRESS_CELLS := 2      ## Cells at most a fighting unit steps up to let the rear in, for one target.
 const PRESS_HEALTH_PCT := 60  ## Only a unit in better health than this steps up.
 const PRESS_TICKS := 6      ## How long a call to step up stands.
@@ -168,6 +169,7 @@ var u_march: PackedInt32Array ## The march it is on (a number it shares with its
 var u_slow: PackedInt32Array  ## Tenths of a tick added to its every step on a march: all keep the slowest one's pace.
 var u_press: PackedInt32Array ## Until this tick a friend held up behind it is calling it to step up (see _press_forward).
 var u_crept: PackedByteArray  ## Cells it has stepped up for its present target.
+var u_settle: PackedByteArray ## Times it has looked for another place on this order (see _resettle).
 var u_slot: PackedByteArray   ## A soldier's place in its cell (see SLOT_X, SLOT_Y).
 var u_pslot: PackedByteArray  ## Its place before its last step, for drawing the walk.
 var u_order: PackedInt32Array
@@ -388,7 +390,7 @@ func _init(map_data: MapData, sides: int, teams: PackedInt32Array = [], parties:
 	u_cool.resize(MAX_UNITS); u_burst.resize(MAX_UNITS); u_wait.resize(MAX_UNITS); u_stuck.resize(MAX_UNITS)
 	u_need.resize(MAX_UNITS); u_avoid.resize(MAX_UNITS); u_chase.resize(MAX_UNITS)
 	u_field.resize(MAX_UNITS); u_ofield.resize(MAX_UNITS); u_slot.resize(MAX_UNITS); u_pslot.resize(MAX_UNITS); u_prem.resize(MAX_UNITS)
-	u_march.resize(MAX_UNITS); u_slow.resize(MAX_UNITS); u_press.resize(MAX_UNITS); u_crept.resize(MAX_UNITS)
+	u_march.resize(MAX_UNITS); u_slow.resize(MAX_UNITS); u_press.resize(MAX_UNITS); u_crept.resize(MAX_UNITS); u_settle.resize(MAX_UNITS)
 	u_field.fill(-1)
 	u_ofield.fill(-1)
 	u_script.resize(MAX_UNITS)
@@ -591,6 +593,7 @@ func add_unit(side: int, cls: int, x: int, y: int) -> int:
 	u_slow[i] = 0
 	u_press[i] = 0
 	u_crept[i] = 0
+	u_settle[i] = 0
 	u_dep[i] = 0
 	u_field[i] = -1
 	u_ofield[i] = -1
@@ -986,12 +989,30 @@ func _do_move(side: int, ids: PackedInt32Array, x: int, y: int, attack: bool, ar
 			if u_dep[i] > 0:
 				busy = maxi(busy, (u_dep[i] + 1) / 2 + 1)
 			wait[no] = maxi(int(wait.get(no, 1)), mini(busy, MARCH_WAIT))
+	# The rest are given places that make one round, tight bundle at the
+	# goal (see _pack_plan), goal by goal where kinds of unit differ in it.
+	var listed := {}
+	for i in list:
+		listed[i] = true
+	var by_goal := {}
+	for i in list:
+		if not plan.has(i):
+			var ug: int = goal_for.get(uc_kind[u_cls[i]], y * w + x)
+			if not by_goal.has(ug):
+				var fresh: Array[int] = []
+				by_goal[ug] = fresh
+			(by_goal[ug] as Array[int]).append(i)
+	var seats := {}
+	for ug: int in by_goal:
+		seats.merge(_pack_plan(by_goal[ug], ug % w, ug / w, taken, listed))
 	for i in list:
 		var inf := uc_kind[u_cls[i]] == Tables.KIND_INF
 		var g: int = goal_for.get(uc_kind[u_cls[i]], y * w + x)
 		var c := 0
 		if plan.has(i):
 			c = plan[i][0]
+		elif seats.has(i):
+			c = seats[i]
 		else:
 			c = _dest_near(g % w, g / w, uc_kind[u_cls[i]], taken)
 			taken[c] = int(taken.get(c, 0)) + (1 if inf else INF_SLOTS)
@@ -999,6 +1020,7 @@ func _do_move(side: int, ids: PackedInt32Array, x: int, y: int, attack: bool, ar
 		u_slow[i] = 0
 		u_press[i] = 0
 		u_crept[i] = 0
+		u_settle[i] = 0
 		u_order[i] = O_AMOVE if attack else O_MOVE
 		u_dx[i] = c % w
 		u_dy[i] = c / w
@@ -1969,6 +1991,10 @@ func _advance(i: int) -> void:
 							u_retry[i] = 0
 							u_best[i] = 1 << 20
 							u_reach[i] = 1
+				# A place it keeps failing to get onto (friends have closed
+				# round it): the nearest free one instead.
+				if u_retry[i] >= 3 and u_ar[i] == 0 and far <= 6 and _resettle(i):
+					return
 				if u_retry[i] < 8 or u_reach[i] == 1:
 					u_retry[i] = mini(u_retry[i] + 1, 200)
 					u_gx[i] = u_dx[i]
@@ -1977,6 +2003,9 @@ func _advance(i: int) -> void:
 					u_avoid[i] = u_retry[i] % 2
 					u_retry_at[i] = tick + mini(3 + u_retry[i] * 4, 30)
 					return
+			# Near its place but not on it: on to the nearest free one first.
+			if far > 0 and u_ar[i] == 0 and _resettle(i):
+				return
 			_go_idle(i)
 		return
 	var n := path[pi]
@@ -2006,8 +2035,11 @@ func _advance(i: int) -> void:
 			# Friends standing idle in the way are asked to make room first.
 			_make_way(i, n)
 			var close := absi(u_x[i] - u_dx[i]) <= u_slack[i] and absi(u_y[i] - u_dy[i]) <= u_slack[i]
-			if close and u_stuck[i] > 2 and (order == O_MOVE or order == O_AMOVE):
-				# Next to its spot and the way is full: it has arrived.
+			if close and u_stuck[i] > 2 and (order == O_MOVE or order == O_AMOVE) and u_target[i] == -1 and _resettle(i):
+				# Next to its spot and the way is full: round to the nearest free place.
+				pass
+			elif close and u_stuck[i] > 2 and (order == O_MOVE or order == O_AMOVE):
+				# No place nearer to be had: it has arrived.
 				u_stuck[i] = 0
 				u_path[i] = PackedInt32Array()
 				u_pi[i] = 0
@@ -2118,7 +2150,9 @@ func _march_plan(list: Array[int], x: int, y: int, goal_for: Dictionary) -> Dict
 							seen[o] = true
 							clump.append(o)
 		var core := _march_core(clump)
-		if core.size() >= 2 and not _march_line(core):
+		# A bundle is a real share of the selection (a quarter at least): a
+		# few chance pairs among scattered units are not bundles.
+		if core.size() >= maxi(2, (list.size() + 3) / 4) and not _march_line(core) and _march_tight(core):
 			var x0 := w
 			var x1 := -1
 			var y0 := h
@@ -2224,6 +2258,24 @@ func _march_core(clump: Array[int]) -> Array[int]:
 		if maxi(absi(u_x[i] - mx), absi(u_y[i] - my)) <= reach:
 			core.append(i)
 	return core
+
+
+## Whether the units stand close: in no more cells than they need (four
+## soldiers to a cell, a vehicle to itself), give or take one cell in five.
+## A body spread thin (soldiers one to a cell, say) is not packed: it
+## comes together at the goal first, and marches from then on.
+func _march_tight(units: Array[int]) -> bool:
+	var cells := {}
+	var inf := 0
+	var veh := 0
+	for i in units:
+		cells[u_y[i] * w + u_x[i]] = true
+		if uc_kind[u_cls[i]] == Tables.KIND_INF:
+			inf += 1
+		else:
+			veh += 1
+	var ideal := (inf + INF_SLOTS - 1) / INF_SLOTS + veh
+	return cells.size() <= ideal + maxi(1, ideal / 5)
 
 
 ## Whether the units stand in a line (along a row, a column or a diagonal,
@@ -2583,6 +2635,292 @@ func _make_way(i: int, c: int) -> void:
 			spot = u_dy[i] * w + u_dx[i]
 		var ids: PackedInt32Array = [e]
 		_do_move(u_side[e], ids, spot % w, spot / w, false)
+
+
+## Who will be standing where, as every unit knows of every other: the
+## idle where they stand, those on the move at the place they are bound
+## for. Cell -> how full (a soldier of `side` counts one, anyone else the
+## whole cell); the units in `skip` are left out. Units are given places
+## from this, so no two are ever sent to the same one.
+func _held_cells(skip: Dictionary, side: int) -> Dictionary:
+	var held := {}
+	for o in u_top:
+		if u_hp[o] <= 0 or skip.has(o):
+			continue
+		var oc := u_y[o] * w + u_x[o]
+		if (u_order[o] == O_MOVE or u_order[o] == O_AMOVE) and u_target[o] == -1:
+			oc = u_dy[o] * w + u_dx[o]
+		var soldier := uc_kind[u_cls[o]] == Tables.KIND_INF and u_side[o] == side
+		held[oc] = int(held.get(oc, 0)) + (1 if soldier else INF_SLOTS)
+	return held
+
+
+## A unit kept off its place (friends stand on it, or in the way) goes
+## round whoever stands between; if that fails too, it takes the nearest
+## cell to its place that no one stands on or is bound for. So it joins the
+## bundle at its edge instead of stopping two cells off, and never takes
+## the place of a friend still on the way. SETTLE_TRIES times at most for
+## one order; false when it has had them, or stands on the best place
+## already.
+func _resettle(i: int) -> bool:
+	if u_settle[i] >= SETTLE_TRIES:
+		return false
+	u_settle[i] += 1
+	var kind := uc_kind[u_cls[i]]
+	var cost := cost_inf if kind == Tables.KIND_INF else cost_veh
+	var x := u_x[i]
+	var y := u_y[i]
+	var here := y * w + x
+	var px := u_dx[i]
+	var py := u_dy[i]
+	var held := _held_cells({i: true}, u_side[i])
+	var place := py * w + px
+	var mine: int = held.get(place, 0)
+	var by_right := mine == 0 or (kind == Tables.KIND_INF and mine < INF_SLOTS)
+	if by_right and place != here and u_settle[i] < SETTLE_TRIES:
+		# Its place is still its own: round whoever stands between, or a
+		# moment's wait for whoever is crossing it.
+		var crossed := not room_for(kind, place)
+		u_gx[i] = px
+		u_gy[i] = py
+		u_march[i] = 0
+		u_field[i] = -1
+		u_need[i] = 1
+		u_avoid[i] = 0 if crossed else 1
+		u_retry_at[i] = tick + (4 if crossed else 0)
+		u_stuck[i] = 0
+		u_wait[i] = 0
+		return true
+	# Its place is another's now, or cannot be got onto: the nearest cell
+	# to it that is free, and no one's.
+	var best := -1
+	for r in range(1, 6):
+		var best_d := 1 << 30
+		for yy in range(py - r, py + r + 1):
+			if yy < 0 or yy >= h:
+				continue
+			var edge := yy == py - r or yy == py + r
+			var xx := px - r
+			while xx <= px + r:
+				if xx >= 0 and xx < w:
+					var c := yy * w + xx
+					var used: int = held.get(c, 0)
+					if cost[c] != 0 and occ_bld[c] == 0 and (c == here or room_for(kind, c)) and (used == 0 or (kind == Tables.KIND_INF and used < INF_SLOTS)):
+						var d := (xx - x) * (xx - x) + (yy - y) * (yy - y)
+						if d < best_d:
+							best_d = d
+							best = c
+				xx += 1 if edge else 2 * r
+		if best >= 0:
+			break
+	if best < 0 or best == here:
+		return false
+	u_dx[i] = best % w
+	u_dy[i] = best / w
+	u_gx[i] = u_dx[i]
+	u_gy[i] = u_dy[i]
+	u_march[i] = 0
+	u_field[i] = -1
+	u_need[i] = 1
+	u_avoid[i] = 1
+	u_retry_at[i] = tick
+	u_stuck[i] = 0
+	u_wait[i] = 0
+	return true
+
+
+## Places for units that come together at a goal the usual way (not on a
+## march): the cells nearest the goal, as many as the group needs standing
+## close (four soldiers to a cell, a vehicle to itself), so it ends as one
+## round, tight bundle. Cells where others stand, or are on their way to,
+## count as full (or part full, for soldiers joining soldiers): every unit
+## knows which place every other is taking. Vehicles take the cells on
+## the side the vehicles come from, soldiers theirs. The unit that will
+## be there first reserves first and takes the free place nearest the goal:
+## the bundle fills from its middle outwards as units arrive, so no one has
+## to push through friends already standing. Adds to `taken` and returns unit -> cell; a unit it finds no
+## place for is left out.
+func _pack_plan(units: Array[int], gx: int, gy: int, taken: Dictionary, listed: Dictionary) -> Dictionary:
+	var out := {}
+	if units.is_empty():
+		return out
+	var n_inf := 0
+	var n_veh := 0
+	var isx := 0
+	var isy := 0
+	var vsx := 0
+	var vsy := 0
+	for i in units:
+		if uc_kind[u_cls[i]] == Tables.KIND_INF:
+			n_inf += 1
+			isx += u_x[i]
+			isy += u_y[i]
+		else:
+			n_veh += 1
+			vsx += u_x[i]
+			vsy += u_y[i]
+	# Cells round the goal, nearest first.
+	var want := (n_inf + INF_SLOTS - 1) / INF_SLOTS + n_veh
+	var rings := 3
+	while (2 * rings - 3) * (2 * rings - 3) < want * 2:
+		rings += 1
+	var n := w * h
+	var order: PackedInt64Array = []
+	for yy in range(maxi(0, gy - rings), mini(h, gy + rings + 1)):
+		for xx in range(maxi(0, gx - rings), mini(w, gx + rings + 1)):
+			var c := yy * w + xx
+			if occ_bld[c] == 0 and (cost_inf[c] != 0 or cost_veh[c] != 0):
+				order.append(((xx - gx) * (xx - gx) + (yy - gy) * (yy - gy)) * n + c)
+	order.sort()
+	# Only ground joined to the goal: never a place behind a wall or a rock
+	# face that happens to be near it.
+	var inf_ground := _joined(order, cost_inf, gx, gy, rings) if n_inf > 0 else {}
+	var veh_ground := _joined(order, cost_veh, gx, gy, rings) if n_veh > 0 else {}
+	# Taken up until there is room for everyone: `room` is the soldiers a
+	# cell can still take (a vehicle needs it empty). Places others stand on
+	# or are bound for are theirs.
+	var held := _held_cells(listed, u_side[units[0]])
+	var room := {}
+	var both: Array[int] = []
+	var inf_only: Array[int] = []
+	var veh_only: Array[int] = []
+	var inf_only_room := 0
+	for packed in order:
+		var c := packed % n
+		var used: int = int(taken.get(c, 0)) + int(held.get(c, 0))
+		var iok := inf_ground.has(c) and used < INF_SLOTS
+		var vok := veh_ground.has(c) and used == 0
+		if not iok and not vok:
+			continue
+		room[c] = INF_SLOTS - used
+		if iok and vok:
+			both.append(c)
+		elif iok:
+			inf_only.append(c)
+			inf_only_room += INF_SLOTS - used
+		else:
+			veh_only.append(c)
+		var veh_more := maxi(0, n_veh - veh_only.size())
+		var inf_more := (maxi(0, n_inf - inf_only_room) + INF_SLOTS - 1) / INF_SLOTS
+		if veh_more + inf_more <= both.size():
+			break
+	# Whose cells are whose. Vehicles: the cells only they can use, then of
+	# the rest those on the vehicles' side (the outer ones, where soldiers
+	# and vehicles come from the same place).
+	var veh_cells: Array[int] = []
+	for c in veh_only:
+		if veh_cells.size() < n_veh:
+			veh_cells.append(c)
+	var ax := isx * n_veh - vsx * n_inf
+	var ay := isy * n_veh - vsy * n_inf
+	var ranked: Array = []
+	for k in both.size():
+		var c := both[k]
+		ranked.append([(c % w) * ax + (c / w) * ay, -k, c])
+	ranked.sort_custom(func(p: Array, q: Array) -> bool:
+		if int(p[0]) != int(q[0]):
+			return int(p[0]) < int(q[0])
+		return int(p[1]) < int(q[1]))
+	var given := {}
+	for item: Array in ranked:
+		if veh_cells.size() >= n_veh:
+			break
+		veh_cells.append(int(item[2]))
+		given[int(item[2])] = true
+	# Soldiers: the cells only they can use and what is left, nearest the
+	# goal first, as many as it takes.
+	var inf_cells: Array[int] = []
+	var seats := 0
+	for packed in order:
+		if seats >= n_inf:
+			break
+		var c := packed % n
+		if not room.has(c) or given.has(c) or cost_inf[c] == 0 or int(room[c]) <= 0:
+			continue
+		if veh_only.has(c):
+			continue
+		inf_cells.append(c)
+		seats += int(room[c])
+	# Seating: whoever will be there first (by how far off it is and how
+	# fast it goes) reserves first, and takes the free place nearest the
+	# goal (of equals, the one nearest itself). So the bundle fills from
+	# its middle outwards in the order units arrive, each later one finding
+	# its place on the outside, where it can be got to.
+	var far_first: Array = []
+	for i in units:
+		var fx := absi(u_x[i] - gx)
+		var fy := absi(u_y[i] - gy)
+		far_first.append([(10 * maxi(fx, fy) + 4 * mini(fx, fy)) * _base_period(i), i])
+	far_first.sort_custom(func(p: Array, q: Array) -> bool:
+		if int(p[0]) != int(q[0]):
+			return int(p[0]) < int(q[0])
+		return int(p[1]) < int(q[1]))
+	var veh_free := {}
+	for c in veh_cells:
+		veh_free[c] = true
+	for item: Array in far_first:
+		var i: int = item[1]
+		var inf := uc_kind[u_cls[i]] == Tables.KIND_INF
+		var best := -1
+		var best_d := 1 << 30
+		for c: int in (inf_cells if inf else veh_cells):
+			if inf and int(room[c]) <= 0:
+				continue
+			if not inf and not veh_free.has(c):
+				continue
+			var d := ((c % w - gx) * (c % w - gx) + (c / w - gy) * (c / w - gy)) * 65536 				+ mini(65535, (c % w - u_x[i]) * (c % w - u_x[i]) + (c / w - u_y[i]) * (c / w - u_y[i]))
+			if d < best_d:
+				best_d = d
+				best = c
+		if best < 0:
+			continue
+		out[i] = best
+		if inf:
+			room[best] = int(room[best]) - 1
+			taken[best] = int(taken.get(best, 0)) + 1
+		else:
+			veh_free.erase(best)
+			taken[best] = int(taken.get(best, 0)) + INF_SLOTS
+	return out
+
+
+## The cells of `order` (cells packed with their distance, nearest the goal
+## first) that can be walked to from the goal without leaving the square
+## of `rings` cells round it: the ground a bundle at the goal can stand on.
+func _joined(order: PackedInt64Array, cost: PackedInt32Array, gx: int, gy: int, rings: int) -> Dictionary:
+	var out := {}
+	var n := w * h
+	var start := -1
+	for packed in order:
+		if cost[packed % n] != 0:
+			start = packed % n
+			break
+	if start < 0:
+		return out
+	out[start] = true
+	var queue: PackedInt32Array = [start]
+	var head := 0
+	while head < queue.size():
+		var c := queue[head]
+		head += 1
+		var cx := c % w
+		var cy := c / w
+		for dir in 8:
+			var nx := cx + Pathfinder.DX[dir]
+			var ny := cy + Pathfinder.DY[dir]
+			if nx < 0 or ny < 0 or nx >= w or ny >= h or absi(nx - gx) > rings or absi(ny - gy) > rings:
+				continue
+			var nc := ny * w + nx
+			if out.has(nc) or cost[nc] == 0 or occ_bld[nc] != 0:
+				continue
+			if nx != cx and ny != cy:
+				var a := cy * w + nx
+				var b := ny * w + cx
+				if cost[a] == 0 or occ_bld[a] != 0 or cost[b] == 0 or occ_bld[b] != 0:
+					continue
+			out[nc] = true
+			queue.append(nc)
+	return out
 
 
 ## A unit fighting from where it stands, with a friend held up behind it,

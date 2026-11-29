@@ -1357,3 +1357,114 @@ func test_units_standing_a_cell_apart_do_not_march() -> void:
 		if wd.u_march[i] != 0:
 			marching += 1
 	check_eq(marching, 0, "a spaced rectangle is not packed: each makes its own way")
+
+
+## How a group stands: [cells it takes up, the cells it needs standing
+## close, units not joined (cell touching cell) to its largest body].
+func _standing(wd: World, ids: PackedInt32Array) -> Array:
+	var cells := {}
+	var inf := 0
+	var veh := 0
+	for i in ids:
+		var c := Vector2i(wd.u_x[i], wd.u_y[i])
+		cells[c] = int(cells.get(c, 0)) + 1
+		if wd.uc_kind[wd.u_cls[i]] == Tables.KIND_INF:
+			inf += 1
+		else:
+			veh += 1
+	var seen := {}
+	var biggest := 0
+	for c: Vector2i in cells:
+		if seen.has(c):
+			continue
+		var n := 0
+		var stack: Array[Vector2i] = [c]
+		seen[c] = true
+		while not stack.is_empty():
+			var q: Vector2i = stack.pop_back()
+			n += int(cells[q])
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					var r := q + Vector2i(dx, dy)
+					if cells.has(r) and not seen.has(r):
+						seen[r] = true
+						stack.append(r)
+		biggest = maxi(biggest, n)
+	return [cells.size(), (inf + World.INF_SLOTS - 1) / World.INF_SLOTS + veh, ids.size() - biggest]
+
+
+func test_a_group_called_to_a_point_packs_close() -> void:
+	# Soldiers from a spaced block far off; a mixed group from a long column;
+	# a mixed group from all round the point.
+	for layout in 3:
+		var wd := World.new(MapData.blank(64, 64), 2)
+		var ids: PackedInt32Array = []
+		var goal := Vector2i(40, 36)
+		match layout:
+			0:
+				for k in 30:
+					ids.append(wd.add_unit(0, Tables.U_RIFLES if k % 3 != 0 else Tables.U_ROCKETS, 6 + (k % 6) * 2, 6 + (k / 6) * 2))
+			1:
+				for k in 24:
+					ids.append(wd.add_unit(0, [Tables.U_RIFLES, Tables.U_ROCKETS, Tables.U_TANK, Tables.U_IFV][k % 4], 4 + k * 2, 8))
+				goal = Vector2i(30, 40)
+			2:
+				for k in 20:
+					var a := TAU * float(k) / 20.0
+					ids.append(wd.add_unit(0, [Tables.U_RIFLES, Tables.U_TANK, Tables.U_RIFLES, Tables.U_SCOUT, Tables.U_MARKSMEN][k % 5],
+						32 + int(round(cos(a) * 16.0)), 32 + int(round(sin(a) * 16.0))))
+				goal = Vector2i(32, 32)
+		wd.order_move(0, ids, goal.x, goal.y, false)
+		check_eq(_settle(wd, ids, 1500).size(), ids.size(), "everyone comes to rest (layout %d)" % layout)
+		var st := _standing(wd, ids)
+		check(int(st[0]) <= int(st[1]) + 1, "the group stands in the cells it needs and no more: %d for %d (layout %d)" % [st[0], st[1], layout])
+		check_eq(int(st[2]), 0, "no one is left standing apart from the rest (layout %d)" % layout)
+		var far := 0
+		for i in ids:
+			far = maxi(far, maxi(absi(wd.u_x[i] - goal.x), absi(wd.u_y[i] - goal.y)))
+		check(far <= 3, "round the point, not off to one side of it (farthest %d, layout %d)" % [far, layout])
+
+
+func test_a_unit_sent_to_a_standing_group_joins_it_at_its_edge() -> void:
+	var wd := World.new(MapData.blank(64, 64), 2)
+	var ids := _packed(wd, 8, 2, 30, 30)
+	var late: PackedInt32Array = [wd.add_unit(0, Tables.U_TANK, 8, 30), wd.add_unit(0, Tables.U_RIFLES, 50, 12), wd.add_unit(0, Tables.U_RIFLES, 30, 54)]
+	for i in late:
+		var one: PackedInt32Array = [i]
+		wd.order_move(0, one, 30, 30, false)
+	check_eq(_settle(wd, late, 900).size(), late.size(), "the late ones arrive")
+	var all: PackedInt32Array = []
+	all.append_array(ids)
+	all.append_array(late)
+	var st := _standing(wd, all)
+	check_eq(int(st[2]), 0, "and stand joined to the group, not short of it")
+	check(int(st[0]) <= int(st[1]) + 1, "taking no more room than they need: %d cells for %d" % [st[0], st[1]])
+
+
+func test_units_ordered_one_by_one_never_claim_the_same_place() -> void:
+	var wd := World.new(MapData.blank(64, 64), 2)
+	var ids: PackedInt32Array = []
+	for k in 18:
+		var a := TAU * float(k) / 18.0
+		ids.append(wd.add_unit(0, Tables.U_TANK if k % 9 < 5 else Tables.U_RIFLES, 32 + int(round(cos(a) * 18.0)), 32 + int(round(sin(a) * 18.0))))
+	# Each gets an order of its own, to the same point.
+	for i in ids:
+		var one: PackedInt32Array = [i]
+		wd.order_move(0, one, 32, 32, false)
+	wd.step()
+	var veh := {}
+	var inf := {}
+	for i in ids:
+		var c := wd.u_dy[i] * wd.w + wd.u_dx[i]
+		if wd.uc_kind[wd.u_cls[i]] == Tables.KIND_INF:
+			inf[c] = int(inf.get(c, 0)) + 1
+		else:
+			veh[c] = int(veh.get(c, 0)) + 1
+	for c: int in veh:
+		check(int(veh[c]) == 1 and not inf.has(c), "no vehicle is sent to a place another unit is bound for")
+	for c: int in inf:
+		check(int(inf[c]) <= World.INF_SLOTS, "no cell is promised to more soldiers than it holds")
+	check_eq(_settle(wd, ids, 1500).size(), ids.size(), "everyone comes to rest")
+	var st := _standing(wd, ids)
+	check_eq(int(st[2]), 0, "as one close group")
+	check(int(st[0]) <= int(st[1]) + 1, "in the cells they need: %d for %d" % [st[0], st[1]])
