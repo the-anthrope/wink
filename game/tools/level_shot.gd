@@ -7,6 +7,7 @@ extends SceneTree
 ##
 ## Actions: research (a lab, a project under way, the research screen open), build (open the build tab),
 ## figures=<funds|power|units|time> (the features set-up, then that pill's page open),
+## sel / selgroup (the whole force selected; selgroup saves it as group II first),
 ## place (the build tab with a power plant being placed),
 ## hold (open the long-hold menu on the High Command, or the first building),
 ## wall (the long-hold menu on a wall), unpower (remove your power plants),
@@ -110,6 +111,11 @@ func _act() -> void:
 			_battle.select_army()
 		return
 	match _action:
+		"sel", "selgroup":
+			# The whole force selected (saved as group II for "selgroup").
+			_battle.select_army()
+			if _action == "selgroup":
+				_battle.assign_group(1)
 		"features":
 			# Building sites waiting for power and going up, the warnings for
 			# them, news on INTEL, and enemies calling out.

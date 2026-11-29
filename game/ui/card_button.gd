@@ -23,6 +23,7 @@ var active: bool = false
 var compact: bool = false  ## Small shortcut tile: glyph only, larger.
 var bare: bool = false     ## Part of a strip: no plate of its own until touched or lit.
 var style: int = 0         ## 0 a unit or building tile, 1 a quiet order, 2 the main order (tinted).
+var numeric: bool = false  ## The text glyph is a figure: drawn larger, in the figures' face.
 
 var _down_at: float = -1.0
 var _held_fired: bool = false
@@ -48,7 +49,7 @@ func _process(dt: float) -> void:
 	# Twenty-odd tiles redrawn every frame cost a phone real time; most
 	# frames nothing on a tile has changed.
 	var sig := [icon, title, glyph, number, cost, badge, int(progress * 300.0), locked, done, count_text, count_full,
-		affordable, accent, active, compact, bare, style, disabled, is_hovered(), is_pressed(), _press, size].hash()
+		affordable, accent, active, compact, bare, style, numeric, disabled, is_hovered(), is_pressed(), _press, size].hash()
 	if sig != _sig:
 		_sig = sig
 		queue_redraw()
@@ -111,6 +112,9 @@ func _draw() -> void:
 		UiKit.draw_icon(self, glyph.substr(1), well.get_center(), s, Color(accent, fade))
 		if number > 0:
 			UiKit.draw_centered(self, f, str(number), well.get_center(), int(s * 0.5), Color(UiKit.INK, fade))
+	elif glyph != "" and numeric:
+		var ns := int(minf(well.size.y * 0.8, 42.0))
+		UiKit.draw_centered(self, UiKit.num(), glyph, well.get_center() + Vector2(0, 2), ns, Color(accent, fade))
 	elif glyph != "":
 		var gs := int(minf(well.size.y * 0.62, 34.0))
 		UiKit.draw_centered(self, f, glyph, well.get_center(), gs, Color(accent, fade))

@@ -923,6 +923,34 @@ func group_size(g: int) -> int:
 	return n
 
 
+## How many of the selected units still stand.
+func selected_alive() -> int:
+	var n := 0
+	for i in sel_units:
+		if world.u_hp[i] > 0 and world.u_side[i] == side:
+			n += 1
+	return n
+
+
+## The control group the selection is, unit for unit (counting only those
+## still standing), or -1.
+func selection_group() -> int:
+	var n := selected_alive()
+	if n == 0:
+		return -1
+	for g in _groups.size():
+		if group_size(g) != n:
+			continue
+		var same := true
+		for i in _groups[g]:
+			if world.u_hp[i] > 0 and world.u_side[i] == side and not sel_units.has(i):
+				same = false
+				break
+		if same:
+			return g
+	return -1
+
+
 func recall_group(g: int) -> void:
 	var alive: PackedInt32Array = []
 	var centre := Vector3.ZERO

@@ -834,7 +834,9 @@ func selection_changed() -> void:
 			Parties.unit_name(battle.party, cls).to_upper(), wd.unit_armour(i), wd.unit_sight(i), wd.unit_range(i),
 			wp["name"], int(wp["soft"]), int(wp["hard"])], 6.0, float(wd.u_hp[i]) / float(wd.uc_hp[cls]), "%d / %d" % [wd.u_hp[i], wd.uc_hp[cls]])
 	elif battle.sel_units.size() > 1:
-		_show_info("%d UNITS SELECTED\nTap ground to move  ·  Hold I, II, III to save" % battle.sel_units.size(), 4.0)
+		var g := battle.selection_group()
+		_show_info("%s%d UNITS SELECTED\nTap ground to move  ·  Hold I, II, III to save" % [
+			("GROUP %s  ·  " % ["I", "II", "III"][g]) if g >= 0 else "", battle.sel_units.size()], 4.0)
 	elif battle.sel_bld >= 0:
 		_show_bld_status(battle.sel_bld)
 	elif battle.sel_ruin >= 0:
@@ -895,6 +897,7 @@ func _clear(s: CardButton) -> void:
 	s.affordable = true
 	s.active = false
 	s.style = 0
+	s.numeric = false
 	s.custom_minimum_size.y = SLOT
 	s.accent = UiKit.AMBER
 	s.set_meta("act", [])
@@ -1094,30 +1097,9 @@ func _fill_research() -> void:
 func _fill_selection() -> void:
 	var wd := battle.world
 	if not battle.sel_units.is_empty():
-		var counts := {}
-		for i in battle.sel_units:
-			counts[wd.u_cls[i]] = int(counts.get(wd.u_cls[i], 0)) + 1
-		var classes: Array[int] = []
-		for cls in Tables.UNITS.size():
-			if counts.has(cls):
-				classes.append(cls)
-		# Six places at most: with all seven kinds chosen, the rarest one
-		# goes unlisted (it is still selected).
-		if classes.size() > 6:
-			var rarest := classes[0]
-			for cls in classes:
-				if int(counts[cls]) < int(counts[rarest]):
-					rarest = cls
-			classes.erase(rarest)
-		var places: Array[int] = [0]
-		if classes.size() > 1:
-			places = [5, 6, 7, 8, 9, 0]
-			for i in range(5, 10):
-				_slots[i].custom_minimum_size.y = 66.0  # the make-up of the selection: a shallow row
-		for k in classes.size():
-			var s := _use(places[k], ["narrow", classes[k]])
-			s.title = Tables.UNITS[classes[k]]["short"]
-			s.badge = counts[classes[k]]
+		# How many are selected, under the group's name when they are one
+		# (filled in by _refresh, as units fall or a group is saved).
+		_use(0, ["sel_count"])
 		# (A training level brings these in one at a time.)
 		if shown("move"):
 			var move := _use(1, ["move"])
@@ -1243,8 +1225,14 @@ func _refresh() -> void:
 				if fb >= 0:
 					s.number = battle.building_number(fb)
 					s.title = "QUEUE %d/%d" % [wd.b_queue[fb].size(), Tables.QUEUE_CAP]
-			"narrow":
-				s.icon = Icons.units.get(act[1])
+			"sel_count":
+				var n := battle.selected_alive()
+				var g := battle.selection_group()
+				s.glyph = str(n)
+				s.numeric = true
+				s.style = 1
+				s.title = ("GROUP %s" % ["I", "II", "III"][g]) if g >= 0 else ("UNIT" if n == 1 else "UNITS")
+				s.accent = UiKit.AMBER if g >= 0 else UiKit.INK
 			"move":
 				# MOVE is the standing default; it shows as chosen unless an
 				# attack is armed.
@@ -1365,8 +1353,11 @@ func _slot_pressed(i: int) -> void:
 			battle.cycle_focus(act[1])
 			_show_info("%s QUEUE\nEach %s has its own queue of %d. Tap to switch to the next one." % [String(Tables.BUILDINGS[int(act[1])]["name"]).to_upper(), Tables.BUILDINGS[int(act[1])]["name"], Tables.QUEUE_CAP])
 			_fill()
-		"narrow":
-			battle.select_class(act[1])
+		"sel_count":
+			var g := battle.selection_group()
+			var n := battle.selected_alive()
+			_show_info("%s%d %s SELECTED\nTap ground to move  ·  Hold I, II, III to save" % [
+				("GROUP %s  ·  " % ["I", "II", "III"][g]) if g >= 0 else "", n, "UNIT" if n == 1 else "UNITS"], 4.0)
 		"move":
 			battle.attack_armed = false
 			battle.sfx.play("click")
