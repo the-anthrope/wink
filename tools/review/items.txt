@@ -1,0 +1,31 @@
+# One review item per line: id | images in build/review/shots, comma separated | what it is
+b_hq|b0.png,base_close.png|High Command: the main base building of a side, 3x3 cells. Close-up on a table, then in game.
+b_power|b1.png,base.png|Power Plant, 2x2 cells, supplies energy. Close-up, then in a base.
+b_barracks|b2.png,base_close.png|Barracks, 2x2 cells, trains infantry. Close-up, then in game.
+b_works|b3.png,base.png|Vehicle Works (vehicle factory), 3x3 cells. Close-up, then in a base.
+b_lab|b4.png,base.png|Research Lab, 2x2 cells. Close-up, then in a base.
+b_bunker|b5.png,ring.png|Gun Bunker, 1x1 cell, machine-gun defence with a turning gun. Close-up, then in game (selected, with its range ring).
+b_atgun|b6.png,base.png|Anti-Tank Gun emplacement, 1x1 cell, turning gun. Close-up, then in a base.
+b_depot|b7.png,base.png|Repair Depot, 2x2 cells, heals vehicles nearby. Close-up, then in a base.
+b_wall|walls_all.png,walls_close.png,walls_cross.png,walls_square.png,walls_diag.png,walls_x.png,walls_bld.png,walls_sides.png,walls_hill.png,walls_build.png|Walls: one wall section per cell, drawn by dragging lines (straight or 45 degrees). Each section joins its neighbours automatically so a line reads as one continuous wall. Pictures, in order: 1 every layout from above; 2 a straight run, an L corner and a T; 3 a cross; 4 a closed square and a line with a one-cell gap left as a gate; 5 a lone section, a 45-degree line, a V of two 45-degree runs, and a straight run meeting a 45-degree run; 6 an X of two diagonals; 7 walls running into a 1x1 bunker, a 2x2 power plant and a 3x3 vehicle works; 8 a red (enemy) wall beside a blue one; 9 a run crossing a hill; 10 a line still going up (left) and, right, a finished line with the green preview of a new line being drawn that joins it.
+b_tower|b9.png,base.png|Watchtower, 1x1 cell, tall, sees over trees. Close-up, then in a base.
+b_post|b10.png|Command Post, 2x2 cells, a forward command building that extends the build area. Close-up.
+vehicles|units_close.png,units.png,fight1.png|The four vehicles: Scout Car (wheeled), Fighting Vehicle (8-wheeled, autocannon), Battle Tank (tracked), Rocket Artillery (truck with launcher). Close-up on a table, then in game.
+soldiers|soldier_close.png,soldier_kneel.png,soldier_game.png,soldier_motion.png,soldier_death.png,units.png,fight1.png|The three infantry soldiers (one soldier per unit): Rifleman, Rocket Soldier (launcher on the shoulder), Marksman (hooded, long rifle). Pictures 1 to 5 come from the soldier viewer on a plain table (game/tools/soldier_view.gd, pictures copied in by game/tools/soldier_review.sh): close-up aiming; kneeling to fire; the game camera at its closest with idle, aiming, running and kneeling soldiers of both sides; one soldier's motion frozen every 0.15 s (run, stop, aim, kneel, fire, fall); one death over 1.4 s. Pictures 6 and 7 are in game: three soldiers left of the tanks, then a fight.
+fx_combat|fight1.png,fight2.png,fight3.png|Combat effects during a firefight: muzzle flashes, tracers, rocket trails, shell impacts, explosions, smoke, hit flashes.
+fx_vehicle_death|die0.png,die1.png,die2.png,die3.png|A vehicle and infantry death sequence over about 4 seconds: blast, wreck, fire, smoke, soldiers falling.
+fx_building_collapse|fall0.png,fall1.png,fall2.png,fall3.png|Two buildings being destroyed over about 5 seconds: blasts, fire, collapse, dust, rubble.
+fx_trails|trail0.png,trail1.png|Vehicles driving off leave tracks and dust that depend on the ground under them.
+t_grass|g_grass.png|Open grassland ground at close zoom.
+t_road|g_road.png|A dirt road through grass.
+t_forest|g_forest.png|A wood: trees and forest floor.
+t_shore|g_shore.png|River water and its bank.
+t_rock|g_rock.png|Rock outcrops on a walled hill.
+t_ruin|g_ruin.png|A ruined town.
+t_wide|g_wide.png|A wide view of the battlefield at the furthest zoom.
+t_bridge|bridge.png|The road bridge across the river, with the river either side.
+ui_hud|ring.png,fight1.png|The in-match interface: top bar (money, energy, units, clock), command card with tabs and buttons, minimap, group buttons, info panel, selection rings, health bars, range ring.
+ui_intel|intel.png|The intelligence screen: what is known about the enemy, with confidence bars.
+ui_menu|menu.png|The main menu over a live battle.
+ui_end|end.png|The victory screen.
+phone|mobile/base.png,mobile/fight1.png|The same game on the phone renderer (no volumetric fog, lighter effects). Judge whether it still holds up.

@@ -1,0 +1,15 @@
+// Windows depot: everything in build/windows (the one .exe with the game
+// data embedded). Replace WINDOWS_DEPOT_HERE with the depot ID.
+"DepotBuild"
+{
+	"DepotID" "WINDOWS_DEPOT_HERE"
+	"ContentRoot" "..\build\windows\"
+	"FileMapping"
+	{
+		"LocalPath" "*"
+		"DepotPath" "."
+		"Recursive" "1"
+	}
+	"FileExclusion" "*.pdb"
+	"FileExclusion" "*.console.exe"
+}

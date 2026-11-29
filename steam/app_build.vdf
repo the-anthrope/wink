@@ -1,0 +1,25 @@
+// SteamPipe app build for War Within Us. See steam/README.md for the steps.
+//
+// Before the first upload replace the three placeholders with the numbers
+// Steamworks gave you (App Admin > SteamPipe > Depots):
+//   APPID_HERE          the app ID, e.g. 3456780
+//   WINDOWS_DEPOT_HERE  the Windows depot ID (usually app ID + 1)
+//   LINUX_DEPOT_HERE    the Linux depot ID   (usually app ID + 2)
+// and the same depot IDs inside depot_windows.vdf and depot_linux.vdf.
+//
+// Paths are relative to this file. Content comes from build/windows and
+// build/linux, made by tools/build_release.sh windows / linux.
+"AppBuild"
+{
+	"AppID" "APPID_HERE"
+	"Desc" "War Within Us"	// the build list label; steam/README.md passes -desc with the version
+	"BuildOutput" "output\"	// logs and manifests; ignored by git
+	"ContentRoot" "..\build\"
+	"SetLive" ""	// leave empty and set the build live on the Steamworks site
+	"Preview" "0"	// "1" checks the files without uploading anything
+	"Depots"
+	{
+		"WINDOWS_DEPOT_HERE" "depot_windows.vdf"
+		"LINUX_DEPOT_HERE" "depot_linux.vdf"
+	}
+}

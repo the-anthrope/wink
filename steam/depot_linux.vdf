@@ -1,0 +1,15 @@
+// Linux and Steam Deck depot: everything in build/linux (one x86_64
+// binary with the game data embedded). Replace LINUX_DEPOT_HERE with the
+// depot ID.
+"DepotBuild"
+{
+	"DepotID" "LINUX_DEPOT_HERE"
+	"ContentRoot" "..\build\linux\"
+	"FileMapping"
+	{
+		"LocalPath" "*"
+		"DepotPath" "."
+		"Recursive" "1"
+	}
+	"FileExclusion" "*.debug"
+}

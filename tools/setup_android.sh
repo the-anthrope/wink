@@ -7,14 +7,19 @@
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 
-CMDLINE_TOOLS_ZIP="commandlinetools-linux-16111833_latest.zip"
 ANDROID_PLATFORM="platforms;android-36"
 ANDROID_BUILD_TOOLS="build-tools;36.0.0"
+if [ "$IS_WINDOWS" = 1 ]; then
+  CMDLINE_TOOLS_ZIP="commandlinetools-win-16111833_latest.zip"
+  sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat"
+else
+  CMDLINE_TOOLS_ZIP="commandlinetools-linux-16111833_latest.zip"
+  sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+fi
 
 command -v java >/dev/null || { echo "A JDK is required on PATH." >&2; exit 1; }
 
-sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-if [ ! -x "$sdkmanager" ]; then
+if [ ! -f "$sdkmanager" ]; then
   echo "Downloading Android command-line tools..."
   mkdir -p "$ANDROID_HOME/cmdline-tools"
   curl -fsSL --retry 3 -o "$TOOLS_DIR/cmdline-tools.zip" \
@@ -26,6 +31,12 @@ if [ ! -x "$sdkmanager" ]; then
 fi
 
 yes | "$sdkmanager" --licenses >/dev/null || true
-"$sdkmanager" "platform-tools" "$ANDROID_PLATFORM" "$ANDROID_BUILD_TOOLS"
+if [ "$IS_WINDOWS" = 1 ]; then
+  # sdkmanager.bat goes through cmd.exe, which splits arguments at ";".
+  # It accepts "/" in its place.
+  "$sdkmanager" "platform-tools" "${ANDROID_PLATFORM//;//}" "${ANDROID_BUILD_TOOLS//;//}"
+else
+  "$sdkmanager" "platform-tools" "$ANDROID_PLATFORM" "$ANDROID_BUILD_TOOLS"
+fi
 
 echo "Android SDK ready at $ANDROID_HOME"

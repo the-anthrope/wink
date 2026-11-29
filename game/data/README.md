@@ -1,11 +1,10 @@
 # data
 
-The shared tables every party plays by: the class table, buildings,
-weapons, research, terrain types, and the maps.
+`tables.gd` holds every balance number: economy constants, terrain,
+weapons, unit classes, buildings, research and opponent levels.
 
 Rules for this folder:
 
-- Named columns, one table per kind of thing.
-- A validator checks every table before the game or the tests use it.
-
-Nothing is here yet. See pieces 1.3 and 4.2 of [PLAN.md](../../PLAN.md).
+- Named columns, one table per kind of thing. Integers only.
+- `Tables.validate()` checks every table; a test runs it.
+- Research text is generated from the numbers, so it cannot drift.

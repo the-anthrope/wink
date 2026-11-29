@@ -1,0 +1,25 @@
+{
+  "type": "object",
+  "properties": {
+    "item": {"type": "string"},
+    "verdict": {"type": "string", "enum": ["pass", "fix"]},
+    "score": {"type": "integer"},
+    "summary": {"type": "string"},
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "severity": {"type": "string", "enum": ["major", "minor"]},
+          "problem": {"type": "string"},
+          "fix": {"type": "string"},
+          "where": {"type": "string"}
+        },
+        "required": ["severity", "problem", "fix", "where"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["item", "verdict", "score", "summary", "issues"],
+  "additionalProperties": false
+}

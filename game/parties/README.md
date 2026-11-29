@@ -1,10 +1,8 @@
 # parties
 
-One folder per party. A party pack holds its skin kit, sounds, names,
-capped traits and its campaign. Adding a folder here adds a party; the
-rules code does not change.
+`parties.gd` lists the party packs. A party changes names and colours and
+never the rules. Adding an entry adds a party.
 
-Launch parties will be `nato/` and `russia/`.
-
-Nothing is here yet. See "Parties, sides and classes" in
-[PLAN.md](../../PLAN.md).
+Today a pack is a team colour, a paint colour and optional class names on
+one shared model kit. Per-party models, sounds and campaigns come with
+milestones C and D of [PLAN.md](../../PLAN.md).

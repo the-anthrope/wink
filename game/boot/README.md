@@ -1,4 +1,4 @@
 # boot
 
-The first scene the game opens. For now it is a title card that proves the
-project runs on a device.
+The first scene. `main.gd` shows the menu over a live battle between two
+computer opponents, then starts the player's match.

@@ -1,0 +1,455 @@
+extends Control
+## The campaign as an operational map of the Black Soil: every level a place
+## on the province, joined in play order by a route that climbs from the
+## training grounds at the bottom to the Keep at the top (the map rule: you
+## start low and push up). Won places are solid, the next one is ringed in
+## its colour, locked ones are hollow with a lock. Tapping a place selects
+## it; the dossier on the right shows its record and opens its briefing.
+## Left and right (or A and D) step along the route, Enter opens.
+
+var menu: GameMenu
+var arg: String = ""   ## A level id to select, or "" for the next level.
+
+## Labels go above an objective, or below or beside it where neighbours
+## or the map's edge crowd it.
+const BELOW := ["m1", "m5"]
+const RIGHT := ["t1"]
+
+var _map: OpMap
+var _dossier: VBoxContainer
+var _sel: int = 0
+
+
+func build() -> void:
+	var c := menu.compact()
+	var v := menu.frame(self)
+	var h := menu.header(v, "Campaign", "Operation Black Soil")
+	# The record so far, at the right end of the header.
+	var figs := HBoxContainer.new()
+	figs.add_theme_constant_override("separation", 28)
+	figs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	figs.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(figs)
+	figs.add_child(MenuKit.figure("Won", "%d / %d" % [menu.won_count(), Campaign.LEVELS.size()], UiKit.INK, 24))
+	figs.add_child(MenuKit.figure("Stars", "%d / %d" % [menu.star_count(), Campaign.LEVELS.size() * 3], UiKit.INK, 24))
+	v.add_child(MenuKit.gap(10 if c else 18))
+
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 24 if c else 32)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(body)
+	# The map keeps the province's shape; what is left of the width stays open.
+	var fit := AspectRatioContainer.new()
+	fit.ratio = 112.0 / 84.0
+	fit.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	fit.alignment_horizontal = AspectRatioContainer.ALIGNMENT_BEGIN
+	fit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fit.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	fit.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	body.add_child(fit)
+	_map = OpMap.new()
+	_map.chosen.connect(_select)
+	_map.opened.connect(_open)
+	fit.add_child(_map)
+	var top := menu.unlocked_index()
+	for i in Campaign.LEVELS.size():
+		var id := String(Campaign.LEVELS[i]["id"])
+		var st := 2 if menu.won(id) else (1 if i <= top else 0)
+		_map.states.append(st)
+		_map.stars.append(int(menu.best(id).get("stars", 0)) if st == 2 else 0)
+	_map.next = menu.next_level()
+
+	var rail := MenuKit.glass(24, 20 if c else 24, 24, 20 if c else 24)
+	var rsb: StyleBoxFlat = rail.get_theme_stylebox("panel").duplicate()
+	rsb.border_color = Color(1, 1, 1, 0.16)
+	rsb.border_width_top = 1
+	rsb.border_width_left = 1
+	rail.add_theme_stylebox_override("panel", rsb)
+	rail.custom_minimum_size.x = 400 if c else 430
+	rail.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	body.add_child(rail)
+	_dossier = VBoxContainer.new()
+	_dossier.add_theme_constant_override("separation", 0)
+	_dossier.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rail.add_child(_dossier)
+
+	var want := Campaign.index_of(arg) if arg != "" else _map.next
+	_select(want if want >= 0 else Campaign.LEVELS.size() - 1, false)
+
+
+## Selects level i on the map and fills the dossier with it.
+func _select(i: int, sound: bool = true) -> void:
+	_sel = clampi(i, 0, Campaign.LEVELS.size() - 1)
+	if sound:
+		menu.click()
+	_map.selected = _sel
+	_map.queue_redraw()
+	for ch in _dossier.get_children():
+		ch.queue_free()
+	var c := menu.compact()
+	var info: Dictionary = Campaign.LEVELS[_sel]
+	var id := String(info["id"])
+	var st: int = _map.states[_sel]
+	var training := bool(info["tutorial"])
+	var accent := UiKit.STEEL if training else UiKit.AMBER
+	var chap := HBoxContainer.new()
+	chap.add_theme_constant_override("separation", 10)
+	chap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dossier.add_child(chap)
+	chap.add_child(UiKit.caption(String(info["chapter"]), 16, accent if st > 0 else MenuKit.LOCK_TEXT))
+	if st == 2:
+		chap.add_child(_tag("WON", UiKit.GREEN))
+	elif _sel == _map.next:
+		chap.add_child(_tag("NEXT", accent))
+	var title := MenuKit.heading(String(info["title"]), 28 if c else 31, UiKit.INK if st > 0 else MenuKit.LOCK_TITLE)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title.custom_minimum_size.x = 330
+	_dossier.add_child(title)
+	var where := UiKit.caption("%s  ·  %s" % [String(info["place"]), String(info["when"])], 14, MenuKit.ROW_SUB)
+	where.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	where.custom_minimum_size.x = 330
+	_dossier.add_child(where)
+	_dossier.add_child(MenuKit.gap(14 if c else 18))
+	# The level's sketch: the same survey drawing as its briefing's art.
+	# The level's own ground from above, cropped to the dossier's frame;
+	# greyed while locked.
+	var pic_path := "res://assets/maps/%s.jpg" % String(info.get("map", id))
+	var art := Control.new()
+	art.custom_minimum_size = Vector2(0, 130 if c else 150)
+	art.clip_contents = true
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if ResourceLoader.exists(pic_path):
+		var tr := TextureRect.new()
+		tr.texture = load(pic_path)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tr.modulate = Color(0.9, 0.92, 0.92) if st > 0 else Color(0.45, 0.47, 0.48)
+		art.add_child(tr)
+		var edge := Control.new()
+		edge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		edge.draw.connect(func() -> void: edge.draw_rect(Rect2(Vector2.ZERO, edge.size), Color(1, 1, 1, 0.14), false, 1.0))
+		art.add_child(edge)
+	else:
+		art.draw.connect(func() -> void:
+			var r := Rect2(Vector2.ZERO, art.size)
+			art.draw_style_box(UiKit.flat(Color(0.141, 0.169, 0.161, 0.92), Color(1, 1, 1, 0.08), 2), r)
+			MenuKit.topo(art, r.grow(-2.0), _sel + 1, Color(0.62, 0.72, 0.78, 0.09))
+			var acc := Color(MenuKit.LOCK_TEXT, 0.65) if st == 0 else accent
+			MenuKit.motif(art, id, r.grow(-8.0), Color(0.78, 0.84, 0.86, 0.75), acc, Color(0.85, 0.47, 0.41, 0.5 if st == 0 else 0.95)))
+	_dossier.add_child(art)
+	_dossier.add_child(MenuKit.gap(16 if c else 20))
+	# The record on ruled lines: best time, stars and score once won; par.
+	var b := menu.best(id)
+	_dossier.add_child(MenuKit.rule())
+	_dossier.add_child(MenuKit.gap(10))
+	var rec := HBoxContainer.new()
+	rec.add_theme_constant_override("separation", 28)
+	rec.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dossier.add_child(rec)
+	if st == 2:
+		rec.add_child(MenuKit.figure("Best time", Campaign.clock(int(b.get("time", 0))), UiKit.INK, 28))
+		rec.add_child(MenuKit.figure("Score", UiKit.money(int(b.get("score", 0))), UiKit.INK, 28))
+		var stars := Control.new()
+		stars.custom_minimum_size = Vector2(78, 44)
+		stars.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var n := int(b.get("stars", 0))
+		stars.draw.connect(func() -> void: MenuKit.stars(stars, Vector2(stars.size.x, 30), n, 9.0))
+		rec.add_child(stars)
+	rec.add_child(MenuKit.figure("Par", Campaign.clock(int(info["par"])), Color(UiKit.INK, 0.75), 28))
+	_dossier.add_child(MenuKit.gap(10))
+	_dossier.add_child(MenuKit.rule())
+	_dossier.add_child(MenuKit.gap(20 if c else 24))
+	if st == 0:
+		var note := "Win %s first" % String(Campaign.LEVELS[_sel - 1]["chapter"]) if _sel > 0 else ""
+		if _sel == Campaign.first_mission() and menu.can_skip_training():
+			note = "Finish or skip training"
+		var lock := HBoxContainer.new()
+		lock.add_theme_constant_override("separation", 10)
+		lock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var ic := Control.new()
+		ic.custom_minimum_size = Vector2(20, 28)
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ic.draw.connect(func() -> void: UiKit.draw_icon(ic, "lock", Vector2(10, 14), 18.0, MenuKit.LOCK_NOTE))
+		lock.add_child(ic)
+		lock.add_child(UiKit.label(note, 17, MenuKit.LOCK_NOTE))
+		_dossier.add_child(lock)
+	else:
+		var cap := "OPEN BRIEFING"
+		var go := MenuKit.ActionButton.new(cap, 22, 60 if c else 64)
+		go.pressed.connect(_open.bind(_sel))
+		_dossier.add_child(go)
+	if menu.can_skip_training():
+		_dossier.add_child(MenuKit.gap(12))
+		var skip := MenuKit.FlatButton.new("SKIP TRAINING", 0, 52, 17)
+		skip.size_flags_horizontal = Control.SIZE_FILL
+		skip.fill = Color(0.07, 0.09, 0.1, 0.6)
+		skip.edge = Color(UiKit.STEEL, 0.55)
+		skip.text_col = UiKit.STEEL.lightened(0.15)
+		skip.pressed.connect(func() -> void:
+			menu.pick()
+			menu.skip_training()
+			menu.refresh())
+		_dossier.add_child(skip)
+
+
+func _open(i: int) -> void:
+	if _map.states[i] == 0:
+		if menu.sfx != null:
+			menu.sfx.play("error")
+		return
+	menu.open(["briefing", String(Campaign.LEVELS[i]["id"])])
+
+
+func _tag(text: String, col: Color) -> Control:
+	var t := Control.new()
+	var w := UiKit.caps().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 16.0
+	t.custom_minimum_size = Vector2(w, 22)
+	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	t.draw.connect(func() -> void: MenuKit.chip(t, text, Vector2.ZERO, col, false))
+	return t
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventKey) or not is_visible_in_tree() or menu.top_name() != "campaign":
+		return
+	var k := event as InputEventKey
+	if not k.pressed:
+		return
+	match k.keycode:
+		KEY_LEFT, KEY_A, KEY_DOWN, KEY_S:
+			_select(_sel - 1)
+			get_viewport().set_input_as_handled()
+		KEY_RIGHT, KEY_D, KEY_UP, KEY_W:
+			_select(_sel + 1)
+			get_viewport().set_input_as_handled()
+		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+			if not k.echo:
+				get_viewport().set_input_as_handled()
+				_open(_sel)
+
+
+## The province as the game draws it, seen from above (assets/maps/
+## province.jpg, rendered by tools/map_render.gd), with the operation drawn
+## over it in NATO style: the main axis of advance from the firebase to the
+## Keep, phase lines at the Askel and the Tarn, and every level an objective
+## outline with its name and number, joined in play order.
+class OpMap:
+	extends Control
+	signal chosen(i: int)
+	signal opened(i: int)
+	var states: Array[int] = []   ## Per level: 0 locked, 1 open, 2 won.
+	var stars: Array[int] = []
+	var next: int = -1
+	var selected: int = 0
+	var _t: float = 0.0
+	var _down_at := Vector2.ZERO
+	var _press := -1
+	var _pic: Texture2D
+	var _labels: Array[Rect2] = []
+
+	const CELLS := Vector2(112, 84)
+	const OFF_WHITE := Color(0.9, 0.9, 0.86)
+	const LOCKED := Color(0.62, 0.65, 0.64)
+	const AXIS := Color(0.55, 0.75, 0.92)
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		clip_contents = true
+		if ResourceLoader.exists("res://assets/maps/province.jpg"):
+			_pic = load("res://assets/maps/province.jpg")
+
+	func _process(dt: float) -> void:
+		_t += dt
+		queue_redraw()
+
+	## Where the province picture sits: as large as fits, centred.
+	func _frame() -> Rect2:
+		var sc := minf(size.x / CELLS.x, size.y / CELLS.y)
+		var sz := CELLS * sc
+		return Rect2((size - sz) * 0.5, sz)
+
+	## A province cell in the control.
+	func cell(c: Vector2) -> Vector2:
+		var f := _frame()
+		return f.position + (c + Vector2(0.5, 0.5)) / CELLS * f.size
+
+	func spot(i: int) -> Vector2:
+		return cell(Vector2(CampaignMaps.PROVINCE_SPOTS.get(String(Campaign.LEVELS[i]["id"]), Vector2i(56, 42))))
+
+	func _rad() -> float:
+		return clampf(_frame().size.x * 0.03, 15.0, 24.0)
+
+	func _hit(p: Vector2) -> int:
+		for i in Campaign.LEVELS.size():
+			if spot(i).distance_to(p) <= _rad() + 10.0 or (i < _labels.size() and _labels[i].grow(6.0).has_point(p)):
+				return i
+		return -1
+
+	func _gui_input(event: InputEvent) -> void:
+		var down := false
+		var up := false
+		var at_p := Vector2.ZERO
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			at_p = event.position
+			down = event.pressed
+			up = not event.pressed
+		elif event is InputEventScreenTouch:
+			at_p = event.position
+			down = event.pressed
+			up = not event.pressed
+		if down:
+			_down_at = at_p
+			_press = _hit(at_p)
+			return
+		if not up:
+			return
+		var was := _press
+		_press = -1
+		if at_p.distance_to(_down_at) > 24.0:
+			return
+		var best := _hit(at_p)
+		if best < 0 or best != was:
+			return
+		accept_event()
+		if best == selected and states[best] > 0:
+			opened.emit(best)
+		else:
+			chosen.emit(best)
+
+	func _draw() -> void:
+		var r := Rect2(Vector2.ZERO, size)
+		draw_rect(r, Color(0.07, 0.085, 0.09, 0.9))
+		var f := _frame()
+		if _pic != null:
+			draw_texture_rect(_pic, f, false, Color(0.72, 0.76, 0.76))
+		# A fine grid over the ground, as on a printed map.
+		for g in range(1, 8):
+			var t := float(g) / 8.0
+			draw_line(Vector2(f.position.x + f.size.x * t, f.position.y), Vector2(f.position.x + f.size.x * t, f.end.y), Color(1, 1, 1, 0.05), 1.0)
+			draw_line(Vector2(f.position.x, f.position.y + f.size.y * t), Vector2(f.end.x, f.position.y + f.size.y * t), Color(1, 1, 1, 0.05), 1.0)
+		draw_rect(f, Color(1, 1, 1, 0.16), false, 1.0)
+		var n := Campaign.LEVELS.size()
+		if states.size() < n:
+			return
+		# Phase lines where the operation crosses the Askel and meets the Tarn.
+		MilSym.phase_line(self, cell(Vector2(1, 62)), cell(Vector2(110, 58)), "ASKEL", Color(0.8, 0.85, 0.88))
+		MilSym.phase_line(self, cell(Vector2(1, 27)), cell(Vector2(110, 25)), "TARN", Color(0.8, 0.85, 0.88))
+		# The main effort, firebase to Keep.
+		var axis_pts := PackedVector2Array()
+		for c: Vector2 in [Vector2(22, 62), Vector2(31, 52), Vector2(40, 42), Vector2(44, 32), Vector2(48, 22), Vector2(56, 13)]:
+			axis_pts.append(cell(c))
+		MilSym.axis(self, _smooth(axis_pts), clampf(f.size.x * 0.035, 14.0, 26.0), AXIS, 0.1)
+		# The way in play order: walked off-white, the next leg amber, the rest steel.
+		var rad := _rad()
+		for i in range(1, n):
+			var a := spot(i - 1)
+			var b := spot(i)
+			var d := (b - a).normalized()
+			a += d * (rad + 4.0)
+			b -= d * (rad + 4.0)
+			if states[i] == 2:
+				draw_line(a, b, Color(OFF_WHITE, 0.85), 2.5, true)
+			elif states[i] == 1:
+				draw_line(a, b, _accent(i), 3.0, true)
+			else:
+				MenuKit.dashed(self, a, b, Color(LOCKED, 0.7), 2.0, 7.0)
+		_labels.clear()
+		for i in n:
+			_labels.append(_objective(i))
+
+	func _accent(i: int) -> Color:
+		return UiKit.STEEL if bool(Campaign.LEVELS[i]["tutorial"]) else UiKit.AMBER
+
+	## One level as an objective: its outline in its state's colour, its
+	## number inside, its name over (or under) it; SECURED once won.
+	func _objective(i: int) -> Rect2:
+		var p := spot(i)
+		var st := states[i]
+		var info: Dictionary = Campaign.LEVELS[i]
+		var id := String(info["id"])
+		var col := OFF_WHITE if st == 2 else (_accent(i) if st == 1 else LOCKED)
+		var rad := _rad()
+		var pulse := 0.0
+		if i == next:
+			pulse = 0.5 + 0.5 * sin(_t * 3.0)
+			draw_arc(p, rad * (1.25 + 0.15 * pulse), 0.0, TAU, 40, Color(col, 0.3 + 0.3 * (1.0 - pulse)), 2.0, true)
+		if i == _press:
+			draw_circle(p, rad + 8.0, Color(1, 1, 1, 0.1))
+		var pts := PackedVector2Array()
+		for k in 33:
+			var an := TAU * float(k) / 32.0
+			var wob := 1.0 + 0.08 * sin(an * 3.0 + i) + 0.05 * sin(an * 5.0 + i * 1.7)
+			pts.append(p + Vector2(cos(an), sin(an) * 0.82) * rad * wob)
+		draw_colored_polygon(pts, Color(0.03, 0.04, 0.045, 0.55) if st != 2 else Color(OFF_WHITE, 0.18))
+		if st == 0:
+			for k in 32:
+				if k % 2 == 0:
+					draw_line(pts[k], pts[k + 1], Color(col, 0.9), 2.0, true)
+		else:
+			draw_polyline(pts, Color(0, 0, 0, 0.5), 4.0, true)
+			draw_polyline(pts, col, 2.2, true)
+		# The number: T1, T2 for training; 1-7 for missions.
+		var code := String(info["chapter"]).replace("Training ", "T").replace("Mission ", "")
+		var nf := UiKit.num()
+		var fs := int(rad * 0.9)
+		var cw := nf.get_string_size(code, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		draw_string(nf, p + Vector2(-cw * 0.5, fs * 0.36), code, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col if st > 0 else Color(LOCKED, 0.9))
+		# The objective's name, and its state.
+		var name := String(info.get("obj", "OBJ"))
+		var lf := UiKit.caps()
+		var ls := 13
+		var lw := lf.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, ls).x
+		var below := BELOW.has(id)
+		var right := RIGHT.has(id)
+		var ly := p.y + rad * 0.82 + 20.0 if below else p.y - rad * 0.82 - 10.0
+		var lx := p.x - lw * 0.5
+		if right:
+			ly = p.y + 4.0
+			lx = p.x + rad + 14.0
+		var box := Rect2(Vector2(lx - 6.0, ly - ls - 2.0), Vector2(lw + 12.0, ls + 8.0))
+		var tag := ""
+		if st == 2:
+			tag = "SECURED"
+		elif i == next:
+			tag = "NEXT"
+		if tag != "":
+			box.size.y += ls + 3.0
+			if not below:
+				box.position.y -= ls + 3.0
+		draw_rect(box, Color(0.03, 0.04, 0.045, 0.82))
+		var ty := box.position.y + ls + 3.0
+		draw_string(lf, Vector2(lx, ty), name, HORIZONTAL_ALIGNMENT_LEFT, -1, ls, Color.WHITE if i == selected else (OFF_WHITE if st > 0 else LOCKED))
+		if tag != "":
+			var tw := lf.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+			draw_string(lf, Vector2(lx + (lw - tw) * 0.5, ty + ls + 2.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col)
+		if st == 2:
+			for k in 3:
+				var sy := p.y + rad * 0.82 + (box.size.y + 26.0 if below else 10.0)
+				MenuKit.star(self, Vector2(p.x - 14.0 + 14.0 * k, sy), 5.0, OFF_WHITE if k < stars[i] else Color(0.5, 0.55, 0.57), k < stars[i])
+		if i == selected:
+			var s2 := rad + 9.0
+			for q: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+				var c := p + q * s2
+				draw_line(c, c - Vector2(q.x * 8.0, 0), Color.WHITE, 2.0)
+				draw_line(c, c - Vector2(0, q.y * 8.0), Color.WHITE, 2.0)
+		return box
+
+	## A polyline through the points with its corners rounded.
+	static func _smooth(p: PackedVector2Array) -> PackedVector2Array:
+		var out := PackedVector2Array()
+		for i in p.size() - 1:
+			var a := p[maxi(i - 1, 0)]
+			var b := p[i]
+			var c := p[i + 1]
+			var d := p[mini(i + 2, p.size() - 1)]
+			for k in 6:
+				var t := float(k) / 6.0
+				out.append(0.5 * (2.0 * b + (c - a) * t + (2.0 * a - 5.0 * b + 4.0 * c - d) * t * t + (3.0 * b - a - 3.0 * c + d) * t * t * t))
+		out.append(p[p.size() - 1])
+		return out
