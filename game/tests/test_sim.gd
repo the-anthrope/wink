@@ -1053,3 +1053,112 @@ func test_a_building_site_takes_half_as_much_damage_again() -> void:
 	var on_site := before - wd.b_hp[site]
 	check(on_done > 0, "a shell hurts a finished building")
 	check_eq(on_site, on_done * 3 / 2, "and half as much again a building site")
+
+
+## Steps until every unit stands idle (or the ticks run out); returns the
+## tick each one came to rest.
+func _settle(wd: World, ids: PackedInt32Array, ticks: int) -> Dictionary:
+	var rest := {}
+	for k in ticks:
+		wd.step()
+		for i in ids:
+			if not rest.has(i) and wd.u_order[i] == World.O_IDLE and wd.u_move_t[i] == 0:
+				rest[i] = wd.tick
+		if rest.size() == ids.size():
+			break
+	return rest
+
+
+func test_a_gathered_group_marches_as_one() -> void:
+	var wd := World.new(MapData.blank(64, 64), 2)
+	var ids: PackedInt32Array = []
+	for k in 10:
+		ids.append(wd.add_unit(0, Tables.U_RIFLES, 6 + k * 2, 10 + (k % 3) * 2))
+	ids.append(wd.add_unit(0, Tables.U_TANK, 8, 20))
+	ids.append(wd.add_unit(0, Tables.U_TANK, 14, 20))
+	# Gathered at a point first, the usual way.
+	wd.order_move(0, ids, 14, 14, false)
+	check_eq(_settle(wd, ids, 600).size(), ids.size(), "the group gathers")
+	var x0 := 999
+	var x1 := -1
+	var y0 := 999
+	var y1 := -1
+	var from := {}
+	for i in ids:
+		from[i] = Vector3i(wd.u_x[i], wd.u_y[i], wd.u_slot[i])
+		x0 = mini(x0, wd.u_x[i])
+		x1 = maxi(x1, wd.u_x[i])
+		y0 = mini(y0, wd.u_y[i])
+		y1 = maxi(y1, wd.u_y[i])
+	var shift := Vector2i(40 - (x0 + x1) / 2, 22 - (y0 + y1) / 2)
+	wd.order_move(0, ids, 40, 22, false)
+	wd.step()
+	var off := 0
+	for i in ids:
+		if wd.u_move_t[i] > 0:
+			off += 1
+	check_eq(off, ids.size(), "everyone steps off in the same tick")
+	# Part of the way there the shape is the one it set out in.
+	for k in 60:
+		wd.step()
+	var ragged := 0
+	var lead: Vector2i = Vector2i(wd.u_x[ids[0]], wd.u_y[ids[0]]) - Vector2i(from[ids[0]].x, from[ids[0]].y)
+	for i in ids:
+		var gone := Vector2i(wd.u_x[i], wd.u_y[i]) - Vector2i(from[i].x, from[i].y)
+		if gone != lead:
+			ragged += 1
+	check_eq(ragged, 0, "on the way every unit has come exactly as far as the rest")
+	var rest := _settle(wd, ids, 900)
+	check_eq(rest.size(), ids.size(), "the march arrives")
+	var first := 1 << 30
+	var last := 0
+	var moved := 0
+	for i in ids:
+		first = mini(first, int(rest.get(i, 0)))
+		last = maxi(last, int(rest.get(i, 0)))
+		if wd.u_x[i] == from[i].x + shift.x and wd.u_y[i] == from[i].y + shift.y and wd.u_slot[i] == from[i].z:
+			moved += 1
+	check_eq(moved, ids.size(), "each unit stands where it stood in the group, the group moved whole")
+	check_eq(last, first, "tanks and soldiers alike arrive in the same tick")
+	# A second order to the place they stand on moves no one.
+	var before := wd.state_hash()
+	wd.order_move(0, ids, 40, 22, false)
+	_settle(wd, ids, 5)
+	var same := 0
+	for i in ids:
+		if wd.u_x[i] == from[i].x + shift.x and wd.u_y[i] == from[i].y + shift.y:
+			same += 1
+	check_eq(same, ids.size(), "ordered to where it stands, the group stays put")
+	check(before != 0, "the world still answers")
+
+
+func test_a_march_goes_round_what_bars_part_of_it() -> void:
+	var wd := World.new(MapData.blank(64, 64), 2)
+	var ids: PackedInt32Array = []
+	for k in 12:
+		ids.append(wd.add_unit(0, Tables.U_RIFLES, 8 + k, 12))
+	wd.order_move(0, ids, 14, 14, false)
+	check_eq(_settle(wd, ids, 600).size(), ids.size(), "the group gathers")
+	var from := {}
+	var x0 := 999
+	var x1 := -1
+	var y0 := 999
+	var y1 := -1
+	for i in ids:
+		from[i] = Vector2i(wd.u_x[i], wd.u_y[i])
+		x0 = mini(x0, wd.u_x[i])
+		x1 = maxi(x1, wd.u_x[i])
+		y0 = mini(y0, wd.u_y[i])
+		y1 = maxi(y1, wd.u_y[i])
+	# A building square in the way of the middle of the group.
+	wd.add_building(0, Tables.B_WORKS, 24, (y0 + y1) / 2 - 1, true)
+	var shift := Vector2i(40 - (x0 + x1) / 2, 14 - (y0 + y1) / 2)
+	wd.order_move(0, ids, 40, 14, false)
+	check_eq(_settle(wd, ids, 1200).size(), ids.size(), "everyone arrives all the same")
+	var exact := 0
+	for i in ids:
+		var want: Vector2i = from[i] + shift
+		if Vector2i(wd.u_x[i], wd.u_y[i]) == want:
+			exact += 1
+		check(maxi(absi(wd.u_x[i] - want.x), absi(wd.u_y[i] - want.y)) <= 2, "a unit that went round still ends by its place")
+	check(exact >= ids.size() - 2, "the group keeps its shape past the building, %d of %d in place" % [exact, ids.size()])

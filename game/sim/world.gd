@@ -11,6 +11,7 @@ const MAX_PROJ := 256
 const BLD_REF := 100000
 const PATHS_PER_TICK := 4
 const FIELD_GROUP := 3      ## A group this big moves on a shared flow field.
+const MARCH_SLACK := 3      ## Cells beyond a close-standing group's own room that still count as gathered.
 const FIELD_BUDGET := 1400  ## Cells of flow field worked out per tick.
 const FIELD_MAX := 20
 const FIELD_INF := 1 << 28
@@ -157,6 +158,8 @@ var u_move_t: PackedInt32Array
 var u_move_total: PackedInt32Array
 var u_dir: PackedInt32Array
 var u_prem: PackedInt32Array  ## Tenths of a tick carried from one step to the next.
+var u_march: PackedInt32Array ## The march it is on (a number it shares with its mates), or 0. See _march_plan.
+var u_slow: PackedInt32Array  ## Tenths of a tick added to its every step on a march: all keep the slowest one's pace.
 var u_slot: PackedByteArray   ## A soldier's place in its cell (see SLOT_X, SLOT_Y).
 var u_pslot: PackedByteArray  ## Its place before its last step, for drawing the walk.
 var u_order: PackedInt32Array
@@ -279,6 +282,9 @@ var _rng: int = 12345
 var _seq: int = 0
 var _power_dirty: bool = true
 var _path_budget: int = 0
+var _march_seq: int = 0          ## The last march number given out.
+var _step_i: int = MAX_UNITS     ## The unit having its turn this tick: those after it have theirs still to come.
+var _pull_depth: int = 0
 var _tx: int = 0
 var _ty: int = 0
 var _vis_cache: Dictionary = {}
@@ -374,6 +380,7 @@ func _init(map_data: MapData, sides: int, teams: PackedInt32Array = [], parties:
 	u_cool.resize(MAX_UNITS); u_burst.resize(MAX_UNITS); u_wait.resize(MAX_UNITS); u_stuck.resize(MAX_UNITS)
 	u_need.resize(MAX_UNITS); u_avoid.resize(MAX_UNITS); u_chase.resize(MAX_UNITS)
 	u_field.resize(MAX_UNITS); u_ofield.resize(MAX_UNITS); u_slot.resize(MAX_UNITS); u_pslot.resize(MAX_UNITS); u_prem.resize(MAX_UNITS)
+	u_march.resize(MAX_UNITS); u_slow.resize(MAX_UNITS)
 	u_field.fill(-1)
 	u_ofield.fill(-1)
 	u_script.resize(MAX_UNITS)
@@ -572,6 +579,8 @@ func add_unit(side: int, cls: int, x: int, y: int) -> int:
 	u_chase[i] = 0
 	u_pi[i] = 0
 	u_prem[i] = 0
+	u_march[i] = 0
+	u_slow[i] = 0
 	u_dep[i] = 0
 	u_field[i] = -1
 	u_ofield[i] = -1
@@ -633,7 +642,13 @@ func _occupy(i: int, c: int) -> void:
 	var ry := (u_py[i] - c / w) * 4 + SLOT_Y[u_pslot[i]]
 	var best := -1
 	var best_d := 1 << 30
+	if u_march[i] != 0 and inf_at[c * INF_SLOTS + u_pslot[i]] == 0:
+		# On a march he keeps his place in the cell, so the body moves whole.
+		best = u_pslot[i]
+		best_d = 0
 	for k in INF_SLOTS:
+		if best_d == 0:
+			break
 		if inf_at[c * INF_SLOTS + k] != 0:
 			continue
 		var d := (rx - SLOT_X[k]) * (rx - SLOT_X[k]) + (ry - SLOT_Y[k]) * (ry - SLOT_Y[k])
@@ -819,6 +834,7 @@ func _apply(o: Array) -> void:
 			for i: int in o[2]:
 				if _mine(side, i):
 					u_order[i] = O_ATTACK
+					u_march[i] = 0
 					u_field[i] = -1
 					u_ofield[i] = -1
 					u_target[i] = ref
@@ -939,12 +955,28 @@ func _do_move(side: int, ids: PackedInt32Array, x: int, y: int, attack: bool, ar
 			var kind := uc_kind[u_cls[i]]
 			if not goal_for.has(kind):
 				goal_for[kind] = _closest_reachable(kind, u_x[i], u_y[i], x, y)
+	# A gathered group keeps its shape and moves as one (see _march_plan);
+	# its places are spoken for before anyone else is given one.
+	var plan := _march_plan(list, x, y, goal_for)
 	var taken := {}
+	var slowest := 0
+	for i: int in plan:
+		var pc: int = plan[i][0]
+		taken[pc] = int(taken.get(pc, 0)) + (1 if uc_kind[u_cls[i]] == Tables.KIND_INF else INF_SLOTS)
+		if plan[i][2]:
+			slowest = maxi(slowest, _base_period(i))
+	_march_seq += 1
 	for i in list:
 		var inf := uc_kind[u_cls[i]] == Tables.KIND_INF
 		var g: int = goal_for.get(uc_kind[u_cls[i]], y * w + x)
-		var c := _dest_near(g % w, g / w, uc_kind[u_cls[i]], taken)
-		taken[c] = int(taken.get(c, 0)) + (1 if inf else INF_SLOTS)
+		var c := 0
+		if plan.has(i):
+			c = plan[i][0]
+		else:
+			c = _dest_near(g % w, g / w, uc_kind[u_cls[i]], taken)
+			taken[c] = int(taken.get(c, 0)) + (1 if inf else INF_SLOTS)
+		u_march[i] = 0
+		u_slow[i] = 0
 		u_order[i] = O_AMOVE if attack else O_MOVE
 		u_dx[i] = c % w
 		u_dy[i] = c / w
@@ -966,12 +998,20 @@ func _do_move(side: int, ids: PackedInt32Array, x: int, y: int, attack: bool, ar
 		u_ax[i] = x
 		u_ay[i] = y
 		u_ar[i] = area if attack else 0
-	# A group shares one flow field per kind of unit instead of working
-	# out a path each: everyone starts at once and flows round each other.
+		if plan.has(i) and plan[i][2]:
+			# On the march: its way is known, and it starts this tick.
+			u_path[i] = plan[i][1]
+			u_pi[i] = 0
+			u_need[i] = 0
+			u_prem[i] = 0
+			u_march[i] = _march_seq
+			u_slow[i] = slowest - _base_period(i)
+	# The rest of a group shares one flow field per kind of unit instead of
+	# working out a path each: everyone starts at once and flows round each other.
 	for kind in [Tables.KIND_INF, Tables.KIND_VEH]:
 		var members: PackedInt32Array = []
 		for i in list:
-			if uc_kind[u_cls[i]] == kind:
+			if uc_kind[u_cls[i]] == kind and not plan.has(i):
 				members.append(i)
 		if members.size() < FIELD_GROUP:
 			continue
@@ -1260,7 +1300,9 @@ func step() -> void:
 		_free_fields()
 	for i in u_top:
 		if u_hp[i] > 0:
+			_step_i = i
 			_step_unit(i)
+	_step_i = MAX_UNITS
 	for p in MAX_PROJ:
 		if p_t[p] > 0:
 			p_t[p] -= 1
@@ -1655,6 +1697,8 @@ func unit_period(i: int, cell: int, diagonal: bool) -> int:
 	var cls := u_cls[i]
 	var t := terrain[cell]
 	var p := uc_period[cls]
+	if u_march[i] != 0:
+		p += u_slow[i]
 	if uc_kind[cls] == Tables.KIND_INF:
 		p += 10 * tr_inf[t] + s_mods[u_side[i]][Tables.M_INF_PERIOD]
 	else:
@@ -1671,6 +1715,7 @@ func unit_period(i: int, cell: int, diagonal: bool) -> int:
 
 func _go_idle(i: int) -> void:
 	u_ar[i] = 0
+	u_march[i] = 0
 	u_field[i] = -1
 	u_ofield[i] = -1
 	u_order[i] = O_IDLE
@@ -1846,6 +1891,7 @@ func _drop_target(i: int) -> void:
 
 func _advance(i: int) -> void:
 	if u_need[i] != 0:
+		u_march[i] = 0  # On a way of its own from here.
 		if _path_budget <= 0 or tick < u_retry_at[i]:
 			return
 		_path_budget -= 1
@@ -1915,6 +1961,12 @@ func _advance(i: int) -> void:
 			if s_team[u_side[e - 1]] != s_team[u_side[i]]:
 				_kill_unit(e - 1, u_side[i], -1)
 	var o := 0 if room_for(kind, n) else unit_in(n)
+	if o != 0 and u_march[i] != 0:
+		if _march_pull(i, n):
+			o = 0 if room_for(kind, n) else unit_in(n)
+		if o != 0 and _march_mate_in(i, n):
+			# A mate still finishing its step: it will be gone in a moment.
+			return
 	if o != 0:
 		u_wait[i] += 1
 		var limit := 2 if u_move_t[o - 1] == 0 else 6
@@ -1950,6 +2002,157 @@ func _advance(i: int) -> void:
 	u_wait[i] = 0
 	if pi + 1 >= path.size():
 		u_stuck[i] = 0
+
+
+## On a march, the mates standing in the cell ahead take their step first
+## (each calling on those ahead of it in turn), so the whole body moves in
+## the same tick instead of rippling back from the front. Only mates whose
+## turn this tick is still to come are called on: no unit steps twice.
+func _march_pull(i: int, n: int) -> bool:
+	if _pull_depth >= 64:
+		return false
+	var id := u_march[i]
+	var moved := false
+	_pull_depth += 1
+	for e1 in units_in(n):
+		var e := e1 - 1
+		# (Its turn is still to come, so one tick left on its step means it
+		# is due to step this tick.)
+		if e <= _step_i or u_march[e] != id or u_move_t[e] > 1 or u_need[e] != 0 or u_field[e] >= 0 or u_dep[e] > 0:
+			continue
+		if u_pi[e] >= u_path[e].size() or (u_order[e] != O_MOVE and u_target[e] != -1):
+			continue
+		_advance(e)
+		if u_move_t[e] > 0:
+			# Its own turn, later this tick, takes one tick off the step.
+			u_move_t[e] += 1
+			moved = true
+	_pull_depth -= 1
+	return moved
+
+
+## Whether a mate on the same march, still going, is in cell n.
+func _march_mate_in(i: int, n: int) -> bool:
+	var id := u_march[i]
+	for e1 in units_in(n):
+		var e := e1 - 1
+		if u_march[e] == id and (u_order[e] == O_MOVE or u_target[e] == -1):
+			return true
+	return false
+
+
+## A gathered group moves as one body. The units standing in the group's
+## cluster (within the room a group that size takes up standing close, and
+## a little) each keep their place in it: the whole shape shifts so that
+## its middle comes to (x, y). Returned for each of them: [the cell it goes
+## to, the straight way there, whether that way is clear]. A unit whose
+## place at the far end is not open ground is left out (it is sent to the
+## goal the usual way); one whose straight way is barred keeps its place
+## and finds its own way to it. Nothing is returned for a single unit, a
+## scattered group, or a goal the group cannot reach.
+func _march_plan(list: Array[int], x: int, y: int, goal_for: Dictionary) -> Dictionary:
+	var plan := {}
+	if list.size() < 2:
+		return plan
+	for kind: int in goal_for:
+		var g: int = goal_for[kind]
+		if maxi(absi(g % w - x), absi(g / w - y)) > 1:
+			return plan
+	var xs: PackedInt32Array = []
+	var ys: PackedInt32Array = []
+	var inf := 0
+	var veh := 0
+	for i in list:
+		xs.append(u_x[i])
+		ys.append(u_y[i])
+		if uc_kind[u_cls[i]] == Tables.KIND_INF:
+			inf += 1
+		else:
+			veh += 1
+	xs.sort()
+	ys.sort()
+	var mx := xs[xs.size() / 2]
+	var my := ys[ys.size() / 2]
+	# A group standing close fills a square of this many cells.
+	var cells := (inf + INF_SLOTS - 1) / INF_SLOTS + veh
+	var reach := 0
+	while (2 * reach + 1) * (2 * reach + 1) < cells:
+		reach += 1
+	reach += MARCH_SLACK
+	var members: Array[int] = []
+	var x0 := w
+	var x1 := -1
+	var y0 := h
+	var y1 := -1
+	for i in list:
+		if maxi(absi(u_x[i] - mx), absi(u_y[i] - my)) <= reach:
+			members.append(i)
+			x0 = mini(x0, u_x[i])
+			x1 = maxi(x1, u_x[i])
+			y0 = mini(y0, u_y[i])
+			y1 = maxi(y1, u_y[i])
+	if members.size() < 2:
+		return plan
+	var dx := x - (x0 + x1) / 2
+	var dy := y - (y0 + y1) / 2
+	# One line of steps for everyone, so all turn and step alike.
+	var ax := absi(dx)
+	var ay := absi(dy)
+	var n := maxi(ax, ay)
+	var steps: PackedInt32Array = []
+	var ex := 0
+	var ey := 0
+	for k in n:
+		ex += ax
+		ey += ay
+		var stx := 0
+		var sty := 0
+		if ex * 2 >= n:
+			stx = signi(dx)
+			ex -= n
+		if ey * 2 >= n:
+			sty = signi(dy)
+			ey -= n
+		steps.append(stx)
+		steps.append(sty)
+	for i in members:
+		var cost := cost_inf if uc_kind[u_cls[i]] == Tables.KIND_INF else cost_veh
+		var cx := u_x[i]
+		var cy := u_y[i]
+		var tx := cx + dx
+		var ty := cy + dy
+		if tx < 0 or ty < 0 or tx >= w or ty >= h:
+			continue
+		var t := ty * w + tx
+		if cost[t] == 0 or occ_bld[t] != 0:
+			continue
+		var path: PackedInt32Array = []
+		var clear := true
+		for k in n:
+			var nx := cx + steps[k * 2]
+			var ny := cy + steps[k * 2 + 1]
+			var c := ny * w + nx
+			if cost[c] == 0 or occ_bld[c] != 0:
+				clear = false
+				break
+			if nx != cx and ny != cy:
+				# No cutting a corner, as on any other way.
+				var a := cy * w + nx
+				var b := ny * w + cx
+				if cost[a] == 0 or occ_bld[a] != 0 or cost[b] == 0 or occ_bld[b] != 0:
+					clear = false
+					break
+			path.append(c)
+			cx = nx
+			cy = ny
+		plan[i] = [t, path, clear]
+	return plan
+
+
+## A unit's step on open ground, in tenths of a tick.
+func _base_period(i: int) -> int:
+	var cls := u_cls[i]
+	return uc_period[cls] + s_mods[u_side[i]][Tables.M_INF_PERIOD if uc_kind[cls] == Tables.KIND_INF else Tables.M_VEH_PERIOD]
 
 
 ## Whether unit i could reach its goal if no other unit were in the way:
