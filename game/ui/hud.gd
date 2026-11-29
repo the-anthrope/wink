@@ -9,16 +9,13 @@ const TAB_INF := 1
 const TAB_VEH := 2
 const TAB_RES := 3
 const TAB_SEL := 4
-const TAB_NAMES: Array[String] = ["BUILD", "INFANTRY", "ARMOUR", "LAB", "ORDERS"]
+const TAB_NAMES: Array[String] = ["BUILD", "INFANTRY", "ARMOUR", "RESEARCH", "SELECTED"]
 const TAB_ICONS: Array[String] = ["bld", "inf", "veh", "flask", "sel"]
 const INF: Array[int] = [Tables.U_RIFLES, Tables.U_ROCKETS, Tables.U_MARKSMEN]
 const VEH: Array[int] = [Tables.U_SCOUT, Tables.U_IFV, Tables.U_TANK, Tables.U_ARTY]
 const RES_ICONS := {"inf": "@inf", "veh": "@veh", "eco": "@coin", "bld": "@bld", "def": "@def"}
 
-const SLOT := 96.0   ## A command tile: comfortably over 48 dp on a phone.
-## Each unit's military symbol on its card, so the types read apart at a glance.
-const SYMS := {"rifles": MilSym.INF, "rockets": MilSym.ANTI_ARMOUR, "marksmen": MilSym.RECON, "scout": MilSym.RECON,
-	"ifv": MilSym.MECH, "tank": MilSym.ARMOUR, "arty": MilSym.ARTILLERY}
+const SLOT := 84.0   ## A command tile: about 48 dp on a phone.
 const GAP := 4
 
 ## A small vector icon from UiKit as a control.
@@ -99,15 +96,15 @@ class Tab:
 		var r := Rect2(Vector2.ZERO, size)
 		var down := is_pressed()
 		if active:
-			draw_rect(r, Color(UiKit.STEEL, 0.12))
-			draw_rect(Rect2(Vector2(10, size.y - 3), Vector2(size.x - 20, 3)), UiKit.STEEL)
+			draw_rect(r, Color(1.0, 0.72, 0.2, 0.07))
+			draw_rect(Rect2(Vector2(6, 0), Vector2(size.x - 12, 3)), UiKit.AMBER)
 		elif down:
 			draw_rect(r, Color(1.0, 0.72, 0.2, 0.14))
 		elif is_hovered():
 			draw_rect(r, Color(1, 1, 1, 0.04))
-		var col := UiKit.STEEL.lightened(0.25) if active else (UiKit.INK if down or is_hovered() else UiKit.DIM)
+		var col := UiKit.AMBER if active else (UiKit.INK if down or is_hovered() else UiKit.DIM)
 		UiKit.draw_icon(self, icon_name, Vector2(size.x * 0.5, 20), 18.0, col)
-		UiKit.draw_centered(self, UiKit.label_font(), caption, Vector2(size.x * 0.5, size.y - 13), 15, col)
+		UiKit.draw_centered(self, UiKit.label_font(), caption, Vector2(size.x * 0.5, size.y - 13), 12, col)
 		if warn:
 			# The same no-power mark the buildings wear, small, at the corner.
 			var t := Time.get_ticks_msec() / 1000.0
@@ -205,9 +202,18 @@ var _intel_div: Control
 var _intel_dot: Control               ## On INTEL: something new has been learned since it was last opened.
 var _intel_close: Control
 var _power_fix: Button                 ## Beside the figures while power is short: BUILD POWER PLANT.
-var _card_head: Label                  ## Over the tiles: where they act (BARRACKS 1, BUILD...).
-var _box_div: Control                  ## The rule before BOX in the row over the minimap.
-var _obj_seen_open := false            ## While listing objectives: the first open one has been set larger.
+var _res_btn: Control                  ## RESEARCH, beside INTEL: opens the research screen.
+var _res_div: Control
+var _res: Control                      ## The research screen while open.
+var _res_tabs: Array[Control] = []
+var _res_grid: GridContainer
+var _res_detail: VBoxContainer
+var _res_action: VBoxContainer
+var _res_status: Label
+var _res_group: int = 0
+var _res_pick: int = -1
+var _res_paused := false               ## The screen paused the battle (and resumes it on closing).
+var _res_tick := 0.0
 var _intel_known: Dictionary = {}     ## What the player has been shown (keys of facts).
 var _intel_scan_t: float = 0.0
 var _pause_btn: Control
@@ -326,34 +332,32 @@ func _hdivider(w: float) -> ColorRect:
 	return d
 
 
-## One figure in the top bar: an icon, then the value (added by the caller
-## to the column returned). The icon says what the figure is.
-func _stat(parent: Control, icon: String, icon_col: Color, _caption: String) -> VBoxContainer:
-	var ic := Icon.new(icon, icon_col, 21)
-	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	ic.custom_minimum_size = Vector2(21, 30)
+## One figure in the top bar: an icon, a short caption, then the value
+## (added by the caller to the column returned).
+func _stat(parent: Control, icon: String, icon_col: Color, caption: String) -> VBoxContainer:
+	var ic := Icon.new(icon, icon_col, 19)
+	ic.size_flags_vertical = Control.SIZE_SHRINK_END
+	ic.custom_minimum_size = Vector2(19, 30)
 	parent.add_child(ic)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", -5)
-	col.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(col)
+	col.add_child(UiKit.caption(caption, 11, UiKit.MUTED))
 	return col
 
 
 ## One figure's pill in the top row; returns the row its icon and figure go in.
 func _pill(key: String) -> HBoxContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", UiKit.padded(UiKit.flat(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0), 16, 6, 18, 6))
+	p.add_theme_stylebox_override("panel", UiKit.padded(UiKit.flat(UiKit.PANEL, UiKit.LINE, 8), 12, 6, 14, 6))
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bar.add_child(p)
 	p.draw.connect(func() -> void:
-		# A hairline before every figure but the first on show.
-		for k in p.get_index():
-			if (_bar.get_child(k) as Control).visible:
-				p.draw_line(Vector2(0, 10), Vector2(0, p.size.y - 10), Color(1, 1, 1, 0.12), 1.0)
-				break
+		UiKit.sheen(p, Rect2(Vector2.ZERO, p.size), 0.6)
 		_draw_pill_light(key, p))
+	if key == "funds":
+		UiKit.accent(p)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -403,8 +407,7 @@ func _draw_pill_light(key: String, p: PanelContainer) -> void:
 	if k <= 0.01:
 		return
 	var col: Color = lit[0]
-	p.draw_rect(Rect2(Vector2(1, 1), p.size - Vector2(2, 2)), Color(col, 0.18 * k))
-	p.draw_rect(Rect2(Vector2(1, p.size.y - 3), Vector2(p.size.x - 2, 2)), Color(col, 0.95 * k))
+	p.draw_style_box(UiKit.flat(Color(col, 0.2 * k), Color(col, 0.95 * k), 8, 2), Rect2(Vector2.ZERO, p.size))
 
 
 func _build_top() -> void:
@@ -415,26 +418,20 @@ func _build_top() -> void:
 	# flash on a payout or when something cannot be paid for, and time
 	# pulses through the last seconds of a countdown.
 	var bar := HBoxContainer.new()
-	bar.add_theme_constant_override("separation", 0)
+	bar.add_theme_constant_override("separation", 8)
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_area.add_child(bar)
 	_bar = bar
-	bar.draw.connect(func() -> void:
-		if bar.size.x < 8.0:
-			return
-		var r := Rect2(Vector2.ZERO, bar.size)
-		bar.draw_style_box(UiKit.flat(UiKit.PANEL, UiKit.LINE, 2), r)
-		UiKit.sheen(bar, r, 0.6))
-	var col := _stat(_pill("funds"), "coin", Color(0.86, 0.84, 0.76), "Funds")
+	var col := _stat(_pill("funds"), "coin", UiKit.AMBER, "Funds")
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(row)
-	_money = UiKit.label("0", 22, UiKit.INK, true)
+	_money = UiKit.label("0", 24, UiKit.INK, true)
 	_money.add_theme_font_override("font", UiKit.num())
 	_money.custom_minimum_size.x = 60
 	row.add_child(_money)
-	_income = UiKit.label("+0", 14, Color(0.8, 0.79, 0.74), true)
+	_income = UiKit.label("+0", 14, UiKit.GREEN, true)
 	_income.add_theme_font_override("font", UiKit.num())
 	_income.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_income.custom_minimum_size.x = 70
@@ -442,17 +439,17 @@ func _build_top() -> void:
 	# The countdown to the next payout runs under the figure, clear of it.
 	col.add_child(_vgap(11))
 	_pay_meter = Meter.new(3.0)
-	_pay_meter.color = Color(UiKit.STEEL, 0.85)
+	_pay_meter.color = Color(UiKit.AMBER, 0.85)
 	col.add_child(_pay_meter)
-	_energy = UiKit.label("0 / 0", 20, UiKit.INK, true)
+	_energy = UiKit.label("0 / 0", 23, UiKit.INK, true)
 	_energy.add_theme_font_override("font", UiKit.num())
 	_energy.custom_minimum_size.x = 50
 	_stat(_pill("power"), "bolt", UiKit.CYAN, "Power").add_child(_energy)
-	_units = UiKit.label("0", 20, UiKit.INK, true)
+	_units = UiKit.label("0", 22, UiKit.INK, true)
 	_units.add_theme_font_override("font", UiKit.num())
 	_units.custom_minimum_size.x = 52
 	_stat(_pill("units"), "unit", UiKit.DIM, "Units").add_child(_units)
-	_clock = UiKit.label("0:00", 20, UiKit.DIM, true)
+	_clock = UiKit.label("0:00", 21, UiKit.DIM, true)
 	_clock.add_theme_font_override("font", UiKit.num())
 	_clock.custom_minimum_size.x = 40
 	_stat(_pill("time"), "clock", UiKit.DIM, "Time").add_child(_clock)
@@ -487,6 +484,23 @@ func _build_top() -> void:
 	strip.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_area.add_child(strip)
 	var sh: BoxContainer = strip.get_child(0)
+	var res_btn := UiKit.IconButton.new("flask", "RESEARCH", Vector2(150, 52))
+	res_btn.inline = true
+	res_btn.cap_size = 16
+	res_btn.bare = true
+	res_btn.pressed.connect(_toggle_research)
+	res_btn.draw.connect(func() -> void:
+		# The project under way, as a thin bar along the foot.
+		var wd := battle.world
+		for r in Tables.RESEARCH.size():
+			if wd.s_research[battle.side][r] == 1:
+				var k := clampf(battle.progress_of(100 + r), 0.0, 1.0)
+				res_btn.draw_rect(Rect2(Vector2(10, res_btn.size.y - 4), Vector2((res_btn.size.x - 20) * k, 3)), UiKit.CYAN)
+				break)
+	sh.add_child(res_btn)
+	_res_btn = res_btn
+	_res_div = _divider(30)
+	sh.add_child(_res_div)
 	var intel_btn := UiKit.IconButton.new("eye", "INTEL", Vector2(118, 52))
 	intel_btn.inline = true
 	intel_btn.cap_size = 16
@@ -576,7 +590,6 @@ func _build_left() -> void:
 	_pick_strip = tstrip
 	var tbox: BoxContainer = tstrip.get_child(0)
 	var picks: Array = [["@army", "ALL", -1], ["@inf", "INF", Tables.KIND_INF], ["@veh", "VEH", Tables.KIND_VEH]]
-	tstrip.custom_minimum_size.x = 248
 	for k in picks.size():
 		var pk: Array = picks[k]
 		if k > 0:
@@ -584,48 +597,33 @@ func _build_left() -> void:
 			tbox.add_child(pd)
 			_pick_divs.append(pd)
 		var pb := _strip_button(pk[0], pk[1])
-		pb.custom_minimum_size = Vector2(58, 58)
-		pb.accent = UiKit.STEEL
+		pb.custom_minimum_size = Vector2(72, 58)
+		pb.accent = UiKit.GREEN
 		var kind: int = pk[2]
 		pb.pressed.connect(func() -> void: battle.select_kind(kind))
 		tbox.add_child(pb)
 		_pick_btns.append(pb)
-	# The box-select toggle closes the row of ways to pick.
-	_box_div = _divider(30)
-	tbox.add_child(_box_div)
-	_box_btn = _strip_button("@box", "BOX")
-	_box_btn.custom_minimum_size = Vector2(58, 58)
-	_box_btn.pressed.connect(func() -> void:
-		battle.box_mode = not battle.box_mode
-		battle.sfx.play("click")
-		if battle.box_mode:
-			battle.note_ui("box_on")
-		if battle.box_mode:
-			toast("Drag a box around the units you want", UiKit.GREEN))
-	tbox.add_child(_box_btn)
-	# The minimap, with the control groups I, II and III on a narrow rail
-	# along its right side.
+	# The minimap, with the control groups I, II, III and the box-select
+	# toggle on a rail along its right side.
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_left.add_child(row)
 	_minimap = Minimap.new()
-	var phone_ui := Engine.get_main_loop() is SceneTree and (Engine.get_main_loop() as SceneTree).root.content_scale_factor > 1.05
-	_minimap.custom_minimum_size = Vector2(160, 160) if phone_ui else Vector2(186, 186)
+	_minimap.custom_minimum_size = Vector2(220, 220)
 	_minimap.setup(battle)
 	row.add_child(_minimap)
 	var rrail := _strip(true)
-	rrail.custom_minimum_size.x = 56
 	row.add_child(rrail)
 	_rail = rrail
 	var rcol: BoxContainer = rrail.get_child(0)
 	for g in 3:
 		if g > 0:
-			var rd := _hdivider(40)
+			var rd := _hdivider(50)
 			rcol.add_child(rd)
 			_rail_divs.append(rd)
 		var gb := _strip_button(["I", "II", "III"][g], "")
-		gb.custom_minimum_size = Vector2(56, 58)
+		gb.custom_minimum_size = Vector2(74, 50)
 		gb.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		gb.accent = UiKit.DIM
 		gb.pressed.connect(func() -> void:
@@ -634,7 +632,20 @@ func _build_left() -> void:
 		gb.held.connect(func() -> void: battle.assign_group(g))
 		rcol.add_child(gb)
 		_group_btns.append(gb)
-
+	var bd := _hdivider(50)
+	rcol.add_child(bd)
+	_rail_divs.append(bd)
+	_box_btn = _strip_button("@box", "BOX")
+	_box_btn.custom_minimum_size = Vector2(74, 50)
+	_box_btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_box_btn.pressed.connect(func() -> void:
+		battle.box_mode = not battle.box_mode
+		battle.sfx.play("click")
+		if battle.box_mode:
+			battle.note_ui("box_on")
+		if battle.box_mode:
+			toast("Drag a box around the units you want", UiKit.GREEN))
+	rcol.add_child(_box_btn)
 
 
 func _strip_button(glyph: String, title: String) -> CardButton:
@@ -683,26 +694,19 @@ func _build_card() -> void:
 	_info_panel.modulate.a = 0.0
 
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UiKit.padded(UiKit.flat(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0), 0, 0, 0, 0))
+	panel.add_theme_stylebox_override("panel", UiKit.padded(UiKit.flat(UiKit.PANEL, UiKit.LINE, 8), 6, 4, 6, 6))
 	col.add_child(panel)
+	UiKit.accent(panel)
 	# Tabs sit along the bottom edge, where the thumb rests, and never move.
 	# Slots 0-4 are the row just above them; slots 5-9 a second row on top
 	# that only appears when the open tab needs it.
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", GAP)
 	panel.add_child(v)
-	_card_head = UiKit.caption("", 15, Color(0.86, 0.87, 0.83))
-	_card_head.add_theme_font_override("font", UiKit.title_font())
-	_card_head.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	var hsb := UiKit.padded(UiKit.flat(Color(0.075, 0.09, 0.1, 0.88), Color(0, 0, 0, 0), 2, 0), 12, 7, 12, 7)
-	_card_head.add_theme_stylebox_override("normal", hsb)
-	v.add_child(_card_head)
 	_top_slots = HBoxContainer.new()
 	_top_slots.add_theme_constant_override("separation", GAP)
-	_top_slots.alignment = BoxContainer.ALIGNMENT_BEGIN
 	var low := HBoxContainer.new()
 	low.add_theme_constant_override("separation", GAP)
-	low.alignment = BoxContainer.ALIGNMENT_BEGIN
 	_low_slots = low
 	v.add_child(_top_slots)
 	v.add_child(low)
@@ -719,15 +723,9 @@ func _build_card() -> void:
 	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(rule)
 	_card_rule = rule
-	var tab_plate := PanelContainer.new()
-	var tsb := UiKit.padded(UiKit.flat(Color(0.075, 0.09, 0.1, 0.85), Color(0, 0, 0, 0), 2, 0), 4, 2, 4, 4)
-	tsb.border_color = Color(1, 1, 1, 0.14)
-	tsb.border_width_top = 1
-	tab_plate.add_theme_stylebox_override("panel", tsb)
-	v.add_child(tab_plate)
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 0)
-	tab_plate.add_child(tabs)
+	v.add_child(tabs)
 	for t in TAB_NAMES.size():
 		var tb := Tab.new(TAB_NAMES[t], TAB_ICONS[t])
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -812,8 +810,8 @@ func selection_changed() -> void:
 				Tables.B_WORKS:
 					_tab = TAB_VEH
 				Tables.B_LAB:
-					if _tab_shown(TAB_RES):
-						_tab = TAB_RES
+					if _research_shown():
+						_open_research.call_deferred()
 		_card_closed = false
 	elif _tab == TAB_SEL:
 		_tab = TAB_BUILD if _tab_shown(TAB_BUILD) else TAB_INF
@@ -890,8 +888,6 @@ func _clear(s: CardButton) -> void:
 	s.style = 0
 	s.custom_minimum_size.y = SLOT
 	s.accent = UiKit.AMBER
-	s.modulate = Color.WHITE
-	s.sym = -1
 	s.set_meta("act", [])
 	s.disabled = true
 
@@ -907,61 +903,22 @@ func _unit_slot(i: int, cls: int) -> void:
 	var s := _use(i, ["train", cls])
 	s.title = Tables.UNITS[cls]["short"]
 	s.cost = battle.world.price_unit(battle.side, cls)
-	s.sym = SYMS.get(String(Tables.UNITS[cls]["key"]), -1)
 
 
 ## Shows which building a production tab queues at; tap to step to the next.
 func _focus_slot(type: int) -> void:
 	var b := battle.focus_building(type)
-	if b < 0 or _count_of(type) < 2:
+	if b < 0:
 		return
 	var s := _use(4, ["cycle", type])
-	var many := _count_of(type) > 1
-	s.glyph = "@cycle" if many else ""
-	s.number = battle.building_number(b) if many else 0
-	s.title = "QUEUE · %d" % battle.world.b_queue[b].size()
+	s.glyph = "@cycle"
+	s.number = battle.building_number(b)
+	s.title = "QUEUE %d/%d" % [battle.world.b_queue[b].size(), Tables.QUEUE_CAP]
 	s.accent = UiKit.CYAN
-
-
-## How many finished buildings of a type the player has.
-func _count_of(type: int) -> int:
-	var n := 0
-	var wd := battle.world
-	for b in wd.b_top:
-		if wd.b_hp[b] > 0 and wd.b_side[b] == battle.side and wd.b_type[b] == type and wd.b_done[b] != 0:
-			n += 1
-	return n
-
-
-## The tiles' heading: the building the open tab works through.
-func _card_heading() -> String:
-	match _tab:
-		TAB_INF, TAB_VEH:
-			var type := Tables.B_BARRACKS if _tab == TAB_INF else Tables.B_WORKS
-			var b := battle.focus_building(type)
-			if b < 0:
-				return ""
-			var nm := String(Tables.BUILDINGS[type]["name"]).to_upper()
-			if _count_of(type) > 1:
-				nm = "%s %d" % [nm, battle.building_number(b)]
-			var wd := battle.world
-			var state := "READY"
-			if wd.bc_energy[type] > 0 and wd.b_powered[b] == 0:
-				state = "PAUSED · LOW POWER"
-			elif wd.b_queue[b].size() > 0:
-				state = "TRAINING · %d" % wd.b_queue[b].size()
-			return "%s  ·  %s" % [nm, state]
-		TAB_BUILD:
-			return "BUILD"
-		TAB_RES:
-			return "RESEARCH LAB"
-	return ""
 
 
 func _fill() -> void:
 	var wd := battle.world
-	if _card_head != null:
-		_card_head.text = _card_heading()
 	for s in _slots:
 		_clear(s)
 	# A tab this operation does not offer is never left open.
@@ -1005,6 +962,9 @@ func _fill() -> void:
 			_fill_research()
 		TAB_SEL:
 			_fill_selection()
+	if _res_btn != null:
+		_res_btn.visible = _research_shown()
+		_res_div.visible = _res_btn.visible
 	var any_tab := false
 	for t in _tabs.size():
 		_tabs[t].visible = _tab_shown(t)
@@ -1020,18 +980,6 @@ func _fill() -> void:
 			upper = true
 	_top_slots.visible = upper and not _card_closed
 	_low_slots.visible = not _card_closed
-	# Unused tiles take no room: the row closes up to what can be done.
-	for s in _slots:
-		s.visible = not (s.get_meta("act") as Array).is_empty()
-	# Production paused for want of power: its tiles dim.
-	if _tab == TAB_INF or _tab == TAB_VEH:
-		var ptype := Tables.B_BARRACKS if _tab == TAB_INF else Tables.B_WORKS
-		var pb := battle.focus_building(ptype)
-		if pb >= 0 and wd.bc_energy[ptype] > 0 and wd.b_powered[pb] == 0:
-			for s in _slots:
-				var act: Array = s.get_meta("act")
-				if act.size() > 0 and String(act[0]) == "train":
-					s.modulate = Color(0.5, 0.52, 0.53, 1.0)
 	_card_rule.visible = not _card_closed
 	if _card_closed:
 		for t in _tabs.size():
@@ -1057,13 +1005,24 @@ func _tab_shown(t: int) -> bool:
 		TAB_VEH:
 			return wd.building_allowed(s, Tables.B_WORKS) or wd.count_buildings(s, Tables.B_WORKS, true) > 0
 		TAB_RES:
-			if not wd.building_allowed(s, Tables.B_LAB) and wd.count_buildings(s, Tables.B_LAB, true) == 0:
-				return false
-			for r in Tables.RESEARCH.size():
-				if wd.research_allowed(s, r):
-					return true
+			# Research has its own screen, opened from RESEARCH beside INTEL.
 			return false
 	return true
+
+
+## Whether there is research to show: a Research Lab may be built or stands,
+## and at least one project is offered in this operation.
+func _research_shown() -> bool:
+	var wd := battle.world
+	var s := battle.side
+	if not shown("tab_res"):
+		return false
+	if not wd.building_allowed(s, Tables.B_LAB) and wd.count_buildings(s, Tables.B_LAB, true) == 0:
+		return false
+	for r in Tables.RESEARCH.size():
+		if wd.research_allowed(s, r):
+			return true
+	return false
 
 
 ## For a hardware upgrade: what it re-equips now (which is what makes it
@@ -1273,10 +1232,8 @@ func _refresh() -> void:
 			"cycle":
 				var fb := battle.focus_building(act[1])
 				if fb >= 0:
-					var many2 := _count_of(int(act[1])) > 1
-					s.glyph = "@cycle" if many2 else ""
-					s.number = battle.building_number(fb) if many2 else 0
-					s.title = "QUEUE · %d" % wd.b_queue[fb].size()
+					s.number = battle.building_number(fb)
+					s.title = "QUEUE %d/%d" % [wd.b_queue[fb].size(), Tables.QUEUE_CAP]
 			"narrow":
 				s.icon = Icons.units.get(act[1])
 			"move":
@@ -1535,7 +1492,7 @@ func _process(dt: float) -> void:
 	_money.text = UiKit.money(int(round(_shown_money)))
 	if _money_pop > 0.0 or _money_pop_drawn:
 		_money_pop = maxf(0.0, _money_pop - dt * 2.0)
-		_money.add_theme_color_override("font_color", UiKit.INK.lerp(Color(0.85, 0.95, 0.85), _money_pop))
+		_money.add_theme_color_override("font_color", UiKit.INK.lerp(UiKit.GREEN, _money_pop))
 		_money_pop_drawn = _money_pop > 0.0
 	# The figures below walk every building (walls too: hundreds in a big
 	# base) and only change when the world steps, ten times a second; a
@@ -1549,11 +1506,9 @@ func _process(dt: float) -> void:
 		var demand := wd.energy_demand(s)
 		_energy.text = "%d / %d" % [demand, wd.s_supply[s]]
 		var red := demand > wd.s_supply[s]
-		if red:
-			_energy.text = "−%d" % (demand - wd.s_supply[s])
 		if red != _energy_red:
 			_energy_red = red
-			_energy.add_theme_color_override("font_color", Color(1.0, 0.45, 0.38) if red else UiKit.INK)
+			_energy.add_theme_color_override("font_color", UiKit.RED if red else UiKit.INK)
 		var waiting := false
 		if wd.s_short[s] != 0:
 			for b in wd.b_top:
@@ -1590,12 +1545,6 @@ func _process(dt: float) -> void:
 	if _intel_dot.visible:
 		_intel_dot.queue_redraw()
 	_box_btn.active = battle.box_mode
-	for k in _pick_btns.size():
-		var want: int = [-1, Tables.KIND_INF, Tables.KIND_VEH][k]
-		var on: bool = battle.pick_kind == want and not battle.sel_units.is_empty()
-		if _pick_btns[k].active != on:
-			_pick_btns[k].active = on
-			_pick_btns[k].queue_redraw()
 	_box_btn.accent = UiKit.GREEN if battle.box_mode else UiKit.DIM
 	if _intel != null and _intel.visible and _time >= _intel_next:
 		_intel_next = _time + 0.7
@@ -1603,7 +1552,7 @@ func _process(dt: float) -> void:
 	for g in _group_btns.size():
 		var n := battle.group_size(g)
 		_group_btns[g].badge = n
-		_group_btns[g].accent = Color(0.93, 0.92, 0.87) if n > 0 or battle.pending_group == g else UiKit.DIM
+		_group_btns[g].accent = UiKit.AMBER if n > 0 or battle.pending_group == g else UiKit.DIM
 		_group_btns[g].active = battle.pending_group == g
 	# The tiles follow the world (ten steps a second) and a few choices made
 	# on screen; between those nothing on them can change.
@@ -2215,12 +2164,9 @@ func _build_mission() -> void:
 		return
 	# Radio: who is speaking and what they say, under the figures on the left.
 	_radio = PanelContainer.new()
-	var rsb := UiKit.padded(UiKit.flat(Color(0.075, 0.09, 0.1, 0.9), Color(0, 0, 0, 0), 2, 0), 12, 12, 16, 12)
-	rsb.border_width_top = 0
-	_radio.add_theme_stylebox_override("panel", rsb)
-	_radio.draw.connect(func() -> void: _radio.draw_rect(Rect2(Vector2(12, 0), Vector2(36, 2)), Color(UiKit.STEEL, 0.9)))
+	_radio.add_theme_stylebox_override("panel", UiKit.padded(UiKit.flat(Color(0.03, 0.04, 0.045, 0.9), Color(1, 1, 1, 0.08), 7), 8, 8, 14, 8))
 	_radio.mouse_filter = Control.MOUSE_FILTER_STOP
-	_radio.custom_minimum_size.x = 0
+	_radio.custom_minimum_size.x = 520
 	_radio.gui_input.connect(func(e: InputEvent) -> void:
 		if (e is InputEventMouseButton and (e as InputEventMouseButton).pressed) or (e is InputEventScreenTouch and (e as InputEventScreenTouch).pressed):
 			# A tap finishes the typing; a second tap moves on.
@@ -2238,8 +2184,7 @@ func _build_mission() -> void:
 	_radio_face.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	rh.add_child(_radio_face)
 	_radio_bar = ColorRect.new()
-	_radio_bar.custom_minimum_size = Vector2(0, 0)
-	_radio_bar.visible = false
+	_radio_bar.custom_minimum_size = Vector2(3, 0)
 	_radio_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rh.add_child(_radio_bar)
 	var rv := VBoxContainer.new()
@@ -2247,21 +2192,17 @@ func _build_mission() -> void:
 	rv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rh.add_child(rv)
-	_radio_name = UiKit.label("", 12, UiKit.AMBER, true)
-	_radio_name.add_theme_font_override("font", UiKit.title_font())
+	_radio_name = UiKit.label("", 14, UiKit.AMBER, true)
+	_radio_name.add_theme_font_override("font", UiKit.label_font())
 	rv.add_child(_radio_name)
-	_radio_text = UiKit.label("", 15, UiKit.INK)
-	_radio_text.add_theme_constant_override("line_spacing", 4)
+	_radio_text = UiKit.label("", 17, UiKit.INK)
 	_radio_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_radio_text.custom_minimum_size.x = 290
+	_radio_text.custom_minimum_size.x = 400
 	rv.add_child(_radio_text)
 	_radio.visible = false
 	# Objectives, under the INTEL strip on the right.
 	_obj_panel = PanelContainer.new()
-	var osb := UiKit.padded(UiKit.flat(Color(0.03, 0.04, 0.045, 0.55), Color(0, 0, 0, 0), 2, 0), 14, 8, 14, 9)
-	osb.border_color = Color(0.55, 0.62, 0.65, 0.6)
-	osb.border_width_left = 2
-	_obj_panel.add_theme_stylebox_override("panel", osb)
+	_obj_panel.add_theme_stylebox_override("panel", UiKit.padded(UiKit.flat(Color(0.03, 0.04, 0.045, 0.82), Color(1, 1, 1, 0.07), 7), 12, 8, 14, 9))
 	_obj_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_obj_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_obj_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -2330,7 +2271,7 @@ func _update_mission() -> void:
 			var was_open := _radio.visible
 			_radio_bar.color = col
 			_radio_face.speaker = String(line[0])
-			_radio_name.text = String(who["name"]).to_upper()
+			_radio_name.text = ("%s  ·  %s" % [who["name"], who["role"]]).to_upper()
 			_radio_name.add_theme_color_override("font_color", col)
 			_radio_text.text = String(line[1])
 			_radio_text.visible_characters = 0
@@ -2375,32 +2316,16 @@ func _update_objectives(m: Mission) -> void:
 		c.queue_free()
 	var head := UiKit.caption("Objectives", 13, UiKit.DIM)
 	_obj_list.add_child(head)
-	_obj_seen_open = false
 	for o: Dictionary in m.objectives:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var done := bool(o["done"])
 		var failed := bool(o["failed"])
-		var mark := Control.new()
-		mark.custom_minimum_size = Vector2(14, 20)
-		mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var mc: Color = UiKit.GREEN if done else (UiKit.RED if failed else Color(UiKit.STEEL, 0.9))
-		mark.draw.connect(func() -> void:
-			var c := mark.size * 0.5
-			if done:
-				mark.draw_polyline(PackedVector2Array([c + Vector2(-5, 0), c + Vector2(-1.5, 3.5), c + Vector2(5, -4)]), mc, 2.0, true)
-			elif failed:
-				mark.draw_line(c + Vector2(-4, -4), c + Vector2(4, 4), mc, 2.0, true)
-				mark.draw_line(c + Vector2(4, -4), c + Vector2(-4, 4), mc, 2.0, true)
-			else:
-				mark.draw_rect(Rect2(c - Vector2(3, 3), Vector2(6, 6)), mc))
+		var mark := UiKit.label("✓" if done else ("✗" if failed else "◆"), 15, UiKit.GREEN if done else (UiKit.RED if failed else UiKit.AMBER), true)
+		mark.custom_minimum_size.x = 14
 		row.add_child(mark)
-		var first_open := not done and not failed and not _obj_seen_open
-		if first_open:
-			_obj_seen_open = true
-		var t := UiKit.label(String(o["text"]), 17 if first_open else 15, Color(UiKit.INK, 0.5) if done or failed else (UiKit.INK if first_open else Color(UiKit.INK, 0.78)))
+		var t := UiKit.label(String(o["text"]), 15, Color(UiKit.INK, 0.5) if done or failed else UiKit.INK)
 		row.add_child(t)
 		_obj_list.add_child(row)
 	if timer_left > 0 and not _all_done(m):
@@ -2440,8 +2365,9 @@ func _draw_power_out() -> void:
 		if not get_viewport_rect().grow(40.0).has_point(sp):
 			continue
 		var rad := 15.0 + 2.0 * blink
-		draw_circle(sp, rad, Color(0.1, 0.06, 0.05, 0.8), true, -1.0, true)
-		draw_arc(sp, rad, 0.0, TAU, 28, Color(1.0, 0.5, 0.42, 0.5 + 0.5 * blink), 1.5, true)
+		draw_circle(sp, rad + 2.0, Color(0, 0, 0, 0.55), true, -1.0, true)
+		draw_circle(sp, rad, Color(0.32, 0.06, 0.04, 0.85), true, -1.0, true)
+		draw_arc(sp, rad, 0.0, TAU, 28, Color(UiKit.RED, 0.5 + 0.5 * blink), 2.0, true)
 		UiKit.draw_icon(self, "bolt", sp, 20.0, Color(1.0, 0.82, 0.3, 0.45 + 0.55 * blink))
 		# A slash through it: the power is off.
 		draw_line(sp + Vector2(-9, 9), sp + Vector2(9, -9), Color(1.0, 0.4, 0.35, 0.9), 2.4, true)
@@ -2627,13 +2553,12 @@ func _apply_lean() -> void:
 		for j in k + 1:
 			before = before or _pick_btns[j].visible
 		_pick_divs[k].visible = _pick_btns[k + 1].visible and before
-	var any_pick := _pick_btns[0].visible or _pick_btns[1].visible or _pick_btns[2].visible
-	_box_div.visible = _box_btn.visible and any_pick
-	_pick_strip.visible = any_pick or _box_btn.visible
+	_pick_strip.visible = _pick_btns[0].visible or _pick_btns[1].visible or _pick_btns[2].visible
 	var groups := shown("groups")
 	_rail_divs[0].visible = groups
 	_rail_divs[1].visible = groups
-	_rail.visible = groups
+	_rail_divs[2].visible = groups and _box_btn.visible
+	_rail.visible = groups or _box_btn.visible
 	# The command card and its tabs and orders follow on the next fill.
 	var later := ["card", "tab_build", "tab_inf", "tab_veh", "tab_res", "move", "attack", "stop", "deselect", "objectives"]
 	var fresh_keys: Array[String] = []
@@ -2652,7 +2577,9 @@ func _apply_lean() -> void:
 				c = _card
 			"objectives":
 				c = _obj_panel
-			"tab_build", "tab_inf", "tab_veh", "tab_res":
+			"tab_res":
+				c = _res_btn
+			"tab_build", "tab_inf", "tab_veh":
 				c = _tabs[TAB_KEYS.find(key)]
 			_:
 				c = _slot_for(key)
@@ -3014,7 +2941,9 @@ func _coach_ui(kind: String, arg: String) -> Control:
 			return _obj_panel
 		"card":
 			return _card
-		"tab_build", "tab_inf", "tab_veh", "tab_res":
+		"tab_res":
+			return null if _res != null and _res.visible else _res_btn
+		"tab_build", "tab_inf", "tab_veh":
 			var t := TAB_KEYS.find(kind)
 			return null if _tab == t and not _card_closed else _tabs[t]
 		"place_ok":
@@ -3086,7 +3015,10 @@ func _intel_mark_seen() -> void:
 # --- Shouts: enemy units calling out a retreat or a last stand ----------------------
 
 const SHOUT_SECS := 2.4
-const SHOUT_TEXT: Array[String] = ["FALL BACK!", "LAST STAND!"]
+## What soldiers shout, one picked at random for each: falling back, and
+## making a last stand (the owner's lines).
+const SHOUT_LINES: Array = [["Retreating!", "Run!", "Falling back!", "Oh no!"],
+	["Until death!", "No mercy!", "No running!", "Kill them!", "I die fighting!"]]
 
 
 ## A unit calls out (the battle passes on what the enemy commander ordered).
@@ -3095,7 +3027,8 @@ func shout(unit: int, kind: int) -> void:
 	for sh: Array in _shouts:
 		if int(sh[0]) == unit and int(sh[1]) == wd.u_gen[unit]:
 			return
-	_shouts.append([unit, wd.u_gen[unit], kind, _time])
+	var lines: Array = SHOUT_LINES[clampi(kind, 0, 1)]
+	_shouts.append([unit, wd.u_gen[unit], kind, _time, String(lines[randi() % lines.size()])])
 
 
 ## A speech balloon over each unit calling out: an oval (speech, not a
@@ -3105,11 +3038,16 @@ func shout(unit: int, kind: int) -> void:
 ## red and gives a short shake. Two at most at once; one that would crowd
 ## another waits its turn rather than stretching its tail.
 func _draw_shouts() -> void:
+	if _res != null and _res.visible:
+		_res_tick += get_process_delta_time()
+		if _res_tick > 0.5:
+			_res_tick = 0.0
+			_fill_research_screen()
 	if _shouts.is_empty():
 		return
 	var wd := battle.world
 	var cam := battle.rig.cam
-	var f := UiKit.title_font()
+	var f := UiKit.semi()
 	var keep: Array = []
 	var taken: Array[Rect2] = []
 	var shown := 0
@@ -3126,11 +3064,11 @@ func _draw_shouts() -> void:
 			continue
 		var head := cam.unproject_position(wp) - global_position
 		var kind := clampi(int(sh[2]), 0, 1)
-		var text := SHOUT_TEXT[kind]
-		var fs := 15
+		var text := String(sh[4]) if sh.size() > 4 else String(SHOUT_LINES[kind][0])
+		var fs := 12
 		var tw := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		var rad := Vector2(tw * 0.5 + 16.0, 17.0)
-		var c := head + Vector2(10.0, -rad.y - 20.0 - age * 2.0)
+		var rad := Vector2(tw * 0.5 + 11.0, 12.0)
+		var c := head + Vector2(8.0, -rad.y - 14.0 - age * 2.0)
 		var box := Rect2(c - rad, rad * 2.0)
 		if _shout_hit(box.grow(6.0), taken).size != Vector2.ZERO:
 			if age < 0.15:
@@ -3142,7 +3080,7 @@ func _draw_shouts() -> void:
 		var grow := 1.0 + 2.0 * pow(k - 1.0, 3.0) + 1.0 * pow(k - 1.0, 2.0)
 		var alpha := clampf((SHOUT_SECS - age) / 0.35, 0.0, 1.0)
 		var tilt := (0.05 if i % 2 == 0 else -0.04)
-		var shake := Vector2(sin(age * 48.0) * 2.5 * maxf(0.0, 1.0 - age * 2.5), 0.0) if kind == 1 else Vector2.ZERO
+		var shake := Vector2(sin(age * 48.0) * 1.8 * maxf(0.0, 1.0 - age * 2.5), 0.0) if kind == 1 else Vector2.ZERO
 		var tip := head + Vector2(0, -6)
 		var pts := _balloon(c + shake, rad, tip, tilt)
 		for n in pts.size():
@@ -3154,7 +3092,7 @@ func _draw_shouts() -> void:
 		draw_colored_polygon(pts, Color(0.93, 0.92, 0.88, alpha))
 		var ring := pts.duplicate()
 		ring.append(pts[0])
-		draw_polyline(ring, Color(0.14, 0.15, 0.14, alpha), 1.4, true)
+		draw_polyline(ring, Color(0.14, 0.15, 0.14, alpha), 1.1, true)
 		if k > 0.55:
 			var tc := Color(0.1, 0.11, 0.1, alpha) if kind == 0 else Color(0.651, 0.216, 0.196, alpha)
 			var cc := tip + (c + shake - tip) * grow
@@ -3257,3 +3195,368 @@ func _minimap_troops() -> Dictionary:
 	var whole := Rect2(_minimap.global_position - global_position, _minimap.size)
 	box.position = box.position.clamp(whole.position, whole.end - box.size)
 	return {"rect": box, "mark": "ui"}
+
+
+# --- Research: a screen of its own --------------------------------------------------
+
+## Opens or closes the research screen.
+func _toggle_research() -> void:
+	if _res != null and _res.visible:
+		_close_research()
+	else:
+		_open_research()
+
+
+## The research screen over the battle, which waits while it is open: tabs
+## for the five groups, each project with its picture and state, and the one
+## chosen explained in full with START RESEARCH under it.
+func _open_research() -> void:
+	if battle.over:
+		return
+	battle.sfx.play("click")
+	if _res == null:
+		_build_research()
+	_res.visible = true
+	if not battle.paused:
+		battle.set_paused(true)
+		_res_paused = true
+	if _coach != null:
+		move_child(_coach, get_child_count() - 1)
+	battle.note_ui("research_open")
+	# Open on the project under way, or the first one that can be started.
+	var wd := battle.world
+	_res_pick = -1
+	for r in Tables.RESEARCH.size():
+		if wd.research_allowed(battle.side, r) and wd.s_research[battle.side][r] == 1:
+			_res_pick = r
+	if _res_pick < 0:
+		for r in Tables.RESEARCH.size():
+			if wd.research_allowed(battle.side, r) and wd.s_research[battle.side][r] == 0:
+				_res_pick = r
+				break
+	if _res_pick >= 0:
+		_res_group = int(Tables.RESEARCH[_res_pick]["group"])
+	_fill_research_screen()
+
+
+func _close_research() -> void:
+	if _res == null:
+		return
+	battle.sfx.play("click")
+	_res.visible = false
+	if _res_paused:
+		battle.set_paused(false)
+		_res_paused = false
+	battle.note_ui("research_closed")
+
+
+func _build_research() -> void:
+	_res = Control.new()
+	_res.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_res.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_res)
+	_res.add_child(UiKit.backdrop(0.78, 0.6, 2.4, 0.6))
+	var m := MarginContainer.new()
+	m.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for side in ["left", "right"]:
+		m.add_theme_constant_override("margin_" + side, 40)
+	m.add_theme_constant_override("margin_top", 24)
+	m.add_theme_constant_override("margin_bottom", 24)
+	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_res.add_child(m)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UiKit.padded(UiKit.flat(Color(0.045, 0.053, 0.058, 0.97), Color(1, 1, 1, 0.1), 10, 1, 16), 24, 18, 24, 20))
+	m.add_child(panel)
+	UiKit.accent(panel, UiKit.AMBER, 40.0, 12.0)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	panel.add_child(v)
+	# Head: the title, the project under way, CLOSE.
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 16)
+	v.add_child(head)
+	var title := UiKit.label("RESEARCH", 30, UiKit.INK)
+	title.add_theme_font_override("font", UiKit.title_font())
+	head.add_child(title)
+	_res_status = UiKit.label("", 16, UiKit.CYAN)
+	_res_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_res_status.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(_res_status)
+	var close := UiKit.IconButton.new("close", "", Vector2(56, 56))
+	close.pressed.connect(_close_research)
+	head.add_child(close)
+	# The groups as tabs.
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 0)
+	v.add_child(tabs)
+	_res_tabs.clear()
+	for g in Tables.RESEARCH_GROUPS.size():
+		var gi: Dictionary = Tables.RESEARCH_GROUPS[g]
+		var tb := Tab.new(String(gi["name"]).to_upper(), String(gi["icon"]).trim_prefix("@"))
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.pressed.connect(func() -> void:
+			battle.sfx.play("click")
+			_res_group = g
+			_res_pick = -1
+			for r in Tables.RESEARCH.size():
+				if int(Tables.RESEARCH[r]["group"]) == g and battle.world.research_allowed(battle.side, r):
+					_res_pick = r
+					break
+			_fill_research_screen())
+		tabs.add_child(tb)
+		_res_tabs.append(tb)
+	var rule := ColorRect.new()
+	rule.color = Color(1, 1, 1, 0.08)
+	rule.custom_minimum_size = Vector2(0, 1)
+	v.add_child(rule)
+	# Body: the projects on the left, the chosen one on the right.
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 24)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(body)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(scroll)
+	_res_grid = GridContainer.new()
+	_res_grid.columns = 3
+	_res_grid.add_theme_constant_override("h_separation", 10)
+	_res_grid.add_theme_constant_override("v_separation", 10)
+	_res_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_res_grid)
+	var detail_plate := PanelContainer.new()
+	detail_plate.add_theme_stylebox_override("panel", UiKit.padded(UiKit.flat(Color(0.03, 0.035, 0.04, 0.9), Color(1, 1, 1, 0.08), 8), 18, 16, 18, 16))
+	detail_plate.custom_minimum_size.x = 380
+	body.add_child(detail_plate)
+	# What the project is scrolls if a short screen needs it; the action
+	# stays at the foot.
+	var dv := VBoxContainer.new()
+	dv.add_theme_constant_override("separation", 10)
+	detail_plate.add_child(dv)
+	var dscroll := ScrollContainer.new()
+	dscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	dscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	dv.add_child(dscroll)
+	_res_detail = VBoxContainer.new()
+	_res_detail.add_theme_constant_override("separation", 8)
+	_res_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dscroll.add_child(_res_detail)
+	_res_action = VBoxContainer.new()
+	dv.add_child(_res_action)
+
+
+## A project's picture: the unit it gives or improves, or the building it
+## works on.
+func _res_picture(r: int) -> Texture2D:
+	var rr: Dictionary = Tables.RESEARCH[r]
+	var unlock := int(rr["unlock"])
+	if unlock >= 0:
+		return Icons.units.get(unlock)
+	var by_key := {
+		"vests": [0, Tables.U_RIFLES], "medics": [0, Tables.U_RIFLES], "drills": [0, Tables.U_RIFLES], "ap": [0, Tables.U_ROCKETS], "optics": [0, Tables.U_MARKSMEN],
+		"engines": [0, Tables.U_SCOUT], "plating": [0, Tables.U_TANK], "workshops": [0, Tables.U_IFV], "loaders": [0, Tables.U_TANK], "shells": [0, Tables.U_TANK],
+		"rails": [0, Tables.U_ARTY], "signals": [1, Tables.B_POST], "prefab": [1, Tables.B_BARRACKS], "concrete": [1, Tables.B_HQ], "walls": [1, Tables.B_WALL],
+		"rangefinders": [1, Tables.B_TURRET], "belts": [1, Tables.B_BUNKER], "grid": [1, Tables.B_POWER], "contracts": [1, Tables.B_HQ],
+		"salvage": [1, Tables.B_WORKS], "drill": [1, Tables.B_BARRACKS], "assembly": [1, Tables.B_WORKS],
+	}
+	var pick: Array = by_key.get(String(rr["key"]), [])
+	if pick.is_empty():
+		return null
+	return (Icons.units if int(pick[0]) == 0 else Icons.buildings).get(int(pick[1]))
+
+
+## The Research Lab a project would run in, or -1.
+func _res_lab() -> int:
+	var wd := battle.world
+	for b in wd.b_top:
+		if wd.b_hp[b] > 0 and wd.b_side[b] == battle.side and wd.b_type[b] == Tables.B_LAB and wd.b_done[b] != 0:
+			return b
+	return -1
+
+
+## 0 available, 1 under way, 2 done, 3 locked (no lab, or a project first).
+func _res_state(r: int) -> int:
+	var wd := battle.world
+	var st := wd.s_research[battle.side][r]
+	if st == 2 or st == 1:
+		return st
+	var needs := int(Tables.RESEARCH[r]["needs"])
+	if _res_lab() < 0 or (needs >= 0 and wd.s_research[battle.side][needs] != 2):
+		return 3
+	return 0
+
+
+func _fill_research_screen() -> void:
+	if _res == null or not _res.visible:
+		return
+	var wd := battle.world
+	var side := battle.side
+	for g in _res_tabs.size():
+		var any := false
+		for r in Tables.RESEARCH.size():
+			if int(Tables.RESEARCH[r]["group"]) == g and wd.research_allowed(side, r):
+				any = true
+		_res_tabs[g].visible = any
+		(_res_tabs[g] as Tab).active = g == _res_group
+		_res_tabs[g].queue_redraw()
+	# The project under way, in the head.
+	_res_status.text = ""
+	for r in Tables.RESEARCH.size():
+		if wd.s_research[side][r] == 1:
+			_res_status.text = "In the lab: %s  ·  %d%%" % [Tables.RESEARCH[r]["name"], int(battle.progress_of(100 + r) * 100.0)]
+	if _res_status.text == "" and _res_lab() < 0:
+		_res_status.text = "Build a Research Lab to start research"
+		_res_status.add_theme_color_override("font_color", UiKit.AMBER)
+	else:
+		_res_status.add_theme_color_override("font_color", UiKit.CYAN)
+	for ch in _res_grid.get_children():
+		ch.queue_free()
+	_res_grid.columns = 3 if get_viewport_rect().size.x > 1000.0 else 2
+	for r in Tables.RESEARCH.size():
+		if int(Tables.RESEARCH[r]["group"]) != _res_group or not wd.research_allowed(side, r):
+			continue
+		var card := ResCard.new()
+		card.r = r
+		card.title = String(Tables.RESEARCH[r]["name"])
+		card.pic = _res_picture(r)
+		card.state = _res_state(r)
+		card.cost = wd.research_cost(side, r)
+		card.affordable = wd.s_money[side] >= card.cost
+		card.progress = battle.progress_of(100 + r) if card.state == 1 else -1.0
+		card.chosen = r == _res_pick
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.pressed.connect(func() -> void:
+			battle.sfx.play("click")
+			_res_pick = r
+			_fill_research_screen())
+		_res_grid.add_child(card)
+	_fill_research_detail()
+
+
+## The chosen project in full: picture, what it does, price, time, what it
+## needs, and START RESEARCH (or why it cannot start).
+func _fill_research_detail() -> void:
+	for ch in _res_detail.get_children():
+		ch.queue_free()
+	for ch in _res_action.get_children():
+		ch.queue_free()
+	if _res_pick < 0:
+		_res_detail.add_child(UiKit.label("Pick a project to read about it.", 17, UiKit.DIM))
+		return
+	var wd := battle.world
+	var side := battle.side
+	var r := _res_pick
+	var rr: Dictionary = Tables.RESEARCH[r]
+	var pic := TextureRect.new()
+	pic.texture = _res_picture(r)
+	pic.custom_minimum_size = Vector2(0, 150 if get_viewport_rect().size.y > 700.0 else 92)
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_res_detail.add_child(pic)
+	var name_l := UiKit.label(String(rr["name"]).to_upper(), 24, UiKit.INK)
+	name_l.add_theme_font_override("font", UiKit.title_font())
+	name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_res_detail.add_child(name_l)
+	_res_detail.add_child(UiKit.caption(String(Tables.RESEARCH_GROUPS[int(rr["group"])]["name"]), 13, UiKit.DIM))
+	var text := Tables.research_text(r)
+	var unlock := int(rr["unlock"])
+	if unlock >= 0:
+		text = ("Lets you train the %s. " % Tables.UNITS[unlock]["name"]) + text
+	var note := _upgrade_note(r).strip_edges()
+	var desc := UiKit.label(text.strip_edges() + (("\n" + note) if note != "" else ""), 16, Color(UiKit.INK, 0.9))
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.custom_minimum_size.x = 340
+	_res_detail.add_child(desc)
+	var facts := HBoxContainer.new()
+	facts.add_theme_constant_override("separation", 26)
+	_res_detail.add_child(facts)
+	for f: Array in [["Cost", UiKit.money(wd.research_cost(side, r))], ["Time", Campaign.clock(int(rr["time"]) / Tables.TICKS_PER_SEC)]]:
+		var fv := VBoxContainer.new()
+		fv.add_theme_constant_override("separation", -2)
+		fv.add_child(UiKit.caption(String(f[0]), 13, UiKit.DIM))
+		var val := UiKit.label(String(f[1]), 22, UiKit.INK, true)
+		val.add_theme_font_override("font", UiKit.num())
+		fv.add_child(val)
+		facts.add_child(fv)
+	var needs := int(rr["needs"])
+	if needs >= 0:
+		var ok := wd.s_research[side][needs] == 2
+		_res_detail.add_child(UiKit.label(("Needs %s" % Tables.RESEARCH[needs]["name"]) + ("  ✓" if ok else ""), 15, UiKit.GREEN if ok else UiKit.AMBER))
+	# The action, or why there is none.
+	var st := _res_state(r)
+	var cap := "START RESEARCH"
+	var why := ""
+	if st == 2:
+		cap = "RESEARCHED"
+	elif st == 1:
+		cap = "IN THE LAB  ·  %d%%" % int(battle.progress_of(100 + r) * 100.0)
+	elif _res_lab() < 0:
+		why = "Build a Research Lab first"
+	elif needs >= 0 and wd.s_research[side][needs] != 2:
+		why = "Research %s first" % Tables.RESEARCH[needs]["name"]
+	else:
+		why = wd.research_error(side, _res_lab(), r)
+	var go := UiKit.primary(cap if why == "" else why.to_upper(), 19, Vector2(0, 62))
+	go.disabled = st != 0 or why != ""
+	go.pressed.connect(func() -> void:
+		battle.research(r)
+		battle.note_ui("research_started")
+		_fill_research_screen())
+	_res_action.add_child(go)
+
+
+## One project on the research screen: its picture, name and price, ticked
+## when done, a bar while under way, a lock while it cannot start.
+class ResCard:
+	extends Button
+	var r: int = -1
+	var title: String = ""
+	var pic: Texture2D
+	var state: int = 0
+	var cost: int = 0
+	var affordable: bool = true
+	var progress: float = -1.0
+	var chosen: bool = false
+
+	func _init() -> void:
+		flat = true
+		text = ""
+		focus_mode = Control.FOCUS_NONE
+		custom_minimum_size = Vector2(170, 150)
+		mouse_entered.connect(queue_redraw)
+		mouse_exited.connect(queue_redraw)
+
+	func _draw() -> void:
+		var rect := Rect2(Vector2.ZERO, size)
+		var edge := UiKit.AMBER if chosen else (Color(1, 1, 1, 0.22) if is_hovered() else Color(1, 1, 1, 0.1))
+		draw_style_box(UiKit.flat(Color(0.07, 0.085, 0.09, 0.95) if not chosen else Color(0.16, 0.125, 0.05, 0.95), edge, 6, 2 if chosen else 1), rect)
+		var well := Rect2(Vector2(8, 8), Vector2(size.x - 16, size.y - 52))
+		var fade := 0.35 if state == 3 else 1.0
+		if pic != null:
+			var side := minf(well.size.x, well.size.y) + 10.0
+			draw_texture_rect(pic, Rect2(well.get_center() - Vector2(side, side) * 0.5, Vector2(side, side)), false, Color(fade, fade, fade, 0.5 + fade * 0.5))
+		var f := UiKit.semi()
+		draw_string(f, Vector2(10, size.y - 26), title, HORIZONTAL_ALIGNMENT_LEFT, size.x - 20, 15, Color(UiKit.INK, 0.4 + 0.6 * fade))
+		var sub := ""
+		var sub_col := UiKit.DIM
+		match state:
+			2:
+				sub = "RESEARCHED"
+				sub_col = UiKit.GREEN
+			1:
+				sub = "IN THE LAB  %d%%" % int(progress * 100.0)
+				sub_col = UiKit.CYAN
+			3:
+				sub = "LOCKED"
+			_:
+				sub = UiKit.money(cost)
+				sub_col = UiKit.AMBER if affordable else UiKit.RED
+		draw_string(UiKit.caps(), Vector2(10, size.y - 9), sub, HORIZONTAL_ALIGNMENT_LEFT, size.x - 20, 13, sub_col)
+		if state == 1 and progress >= 0.0:
+			draw_rect(Rect2(Vector2(8, size.y - 44), Vector2((size.x - 16) * clampf(progress, 0.0, 1.0), 3)), UiKit.CYAN)
+		if state == 2:
+			var dc := Vector2(size.x - 18, 18)
+			draw_circle(dc, 11.0, Color(0.05, 0.16, 0.08, 0.95), true, -1.0, true)
+			draw_polyline(PackedVector2Array([dc + Vector2(-5, 0.5), dc + Vector2(-1.5, 4), dc + Vector2(5.5, -4)]), UiKit.GREEN, 2.6, true)
+		elif state == 3:
+			UiKit.draw_icon(self, "lock", Vector2(size.x - 18, 18), 14.0, UiKit.DIM)

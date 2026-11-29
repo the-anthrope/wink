@@ -16,7 +16,6 @@ var progress: float = -1.0
 var locked: bool = false
 var done: bool = false   ## Finished for good (research): a tick in the corner.
 var count_text: String = ""  ## "2/2": how many you have of what you may have, top right.
-var sym: int = -1            ## A unit's APP-6 symbol (MilSym kind), drawn in the corner; -1 none.
 var count_full: bool = false ## At the limit: the count turns red and the tile dims.
 var affordable: bool = true
 var accent: Color = UiKit.AMBER
@@ -89,8 +88,8 @@ func _draw() -> void:
 		edge = Color(UiKit.AMBER, 0.45)
 	if bare:
 		if active:
-			draw_rect(r, Color(UiKit.STEEL, 0.12))
-			draw_rect(Rect2(Vector2(r.position.x + 8, r.end.y - 3), Vector2(r.size.x - 16, 3)), UiKit.STEEL)
+			draw_rect(r, Color(0.45, 1.0, 0.5, 0.12))
+			draw_rect(Rect2(Vector2(r.position.x + 8, r.end.y - 3), Vector2(r.size.x - 16, 3)), accent)
 		elif _press > 0.01:
 			draw_rect(r, Color(1.0, 0.72, 0.2, 0.18 * _press))
 		elif is_hovered():
@@ -102,10 +101,9 @@ func _draw() -> void:
 	var fade := 0.32 if locked else (0.5 if count_full else 1.0)
 	var f := UiKit.bold()
 	var name_h := 0.0 if title == "" else (14.0 if compact else 22.0)
-	var cost_h := 20.0 if cost >= 0 else 0.0
-	var well := Rect2(r.position + Vector2(4, 4 + cost_h), r.size - Vector2(8, 8 + name_h + cost_h))
+	var well := Rect2(r.position + Vector2(4, 4), r.size - Vector2(8, 8 + name_h))
 	if icon != null:
-		var side := minf(well.size.x, well.size.y) * 1.2 + 10.0
+		var side := minf(well.size.x, well.size.y) + 10.0
 		var at := well.position + (well.size - Vector2(side, side)) * 0.5 + Vector2(0, 2)
 		draw_texture_rect(icon, Rect2(at, Vector2(side, side)), false, Color(fade, fade, fade, fade * 0.5 + 0.5))
 	elif glyph.begins_with("@"):
@@ -114,7 +112,7 @@ func _draw() -> void:
 		if number > 0:
 			UiKit.draw_centered(self, f, str(number), well.get_center(), int(s * 0.5), Color(UiKit.INK, fade))
 	elif glyph != "":
-		var gs := int(minf(well.size.y * 0.52, 22.0))
+		var gs := int(minf(well.size.y * 0.62, 34.0))
 		UiKit.draw_centered(self, f, glyph, well.get_center(), gs, Color(accent, fade))
 	# Clock wipe: the dark part is the work still to do.
 	if progress >= 0.0:
@@ -134,16 +132,14 @@ func _draw() -> void:
 	if title != "" and not compact:
 		_draw_title(r, UiKit.label_font(), fade)
 	elif title != "":
-		UiKit.draw_centered(self, UiKit.label_font(), title, Vector2(r.get_center().x, r.end.y - 11.0), 14, Color(UiKit.INK, 0.85))
+		UiKit.draw_centered(self, UiKit.label_font(), title, Vector2(r.get_center().x, r.end.y - 11.0), 12, Color(UiKit.INK, 0.85))
 	if cost >= 0:
 		var txt := str(cost)
 		var cf := UiKit.num()
-		var tag := Rect2(r.position + Vector2(1, 1), Vector2(r.size.x - 2, 20))
-		draw_rect(tag, Color(0, 0, 0, 0.45))
-		UiKit.draw_icon(self, "coin", tag.position + Vector2(12, 10), 11.0, Color(0.86, 0.84, 0.76) if affordable else UiKit.RED)
-		draw_string(cf, tag.position + Vector2(22, 15), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.93, 0.92, 0.87) if affordable else UiKit.RED)
-	if sym >= 0 and not locked:
-		MilSym.unit(self, Vector2(r.end.x - 17.0, r.position.y + (20.0 if cost >= 0 else 0.0) + 14.0), 13.0, false, sym)
+		var cw := cf.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		var tag := Rect2(r.position + Vector2(3, 3), Vector2(cw + 10, 18))
+		draw_style_box(UiKit.flat(Color(0, 0, 0, 0.6), Color(0, 0, 0, 0), 4), tag)
+		draw_string(cf, tag.position + Vector2(5, 14), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UiKit.AMBER if affordable else UiKit.RED)
 	if badge > 0:
 		var bt := str(badge)
 		var bw := maxf(20.0, f.get_string_size(bt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 8.0)
@@ -172,9 +168,9 @@ func _draw_title(r: Rect2, f: Font, fade: float) -> void:
 	var text := title.to_upper()
 	var col := Color(UiKit.INK, 0.35 + 0.6 * fade)
 	var room := r.size.x - 8.0
-	var ts := 15
+	var ts := 13
 	var tw := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, ts).x
-	while tw > room and ts > 12:
+	while tw > room and ts > 11:
 		ts -= 1
 		tw = f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, ts).x
 	if tw <= room or text.find(" ") < 0:

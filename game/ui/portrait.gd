@@ -113,7 +113,7 @@ static var _blob: GradientTexture2D = null
 
 
 func _init() -> void:
-	custom_minimum_size = Vector2(72, 72)
+	custom_minimum_size = Vector2(100, 100)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	clip_contents = true
 	_vp = SubViewport.new()
@@ -576,9 +576,21 @@ func _draw_overlay() -> void:
 	_over.draw_rect(Rect2(Vector2(0, roll), Vector2(r.size.x, 9.0)), Color(col, 0.04))
 	if _switch > 0.0:
 		_over.draw_rect(r, Color(col.lightened(0.5), 0.25 * _switch))
+	var m := 5.0
+	var l := 9.0
+	var cc := Color(col, 0.8)
+	for corner: Vector2 in [Vector2(m, m), Vector2(r.size.x - m, m), Vector2(m, r.size.y - m), Vector2(r.size.x - m, r.size.y - m)]:
+		var sx := 1.0 if corner.x < r.size.x * 0.5 else -1.0
+		var sy := 1.0 if corner.y < r.size.y * 0.5 else -1.0
+		_over.draw_line(corner, corner + Vector2(l * sx, 0), cc, 1.5)
+		_over.draw_line(corner, corner + Vector2(0, l * sy), cc, 1.5)
+	for k in 4:
+		var on := talking and (sin(_t * 9.0 + k * 1.3) > -0.4 or k < 2)
+		var hh := 3.0 + k * 2.5
+		_over.draw_rect(Rect2(Vector2(r.size.x - 26.0 + k * 5.0, 19.0 - hh), Vector2(3, hh)), Color(col, 0.95 if on else 0.25))
 	if talking and fmod(_t, 1.2) < 0.8:
-		_over.draw_circle(Vector2(8, r.size.y - 8), 2.4, Color(1.0, 0.3, 0.25) if enemy else Color(0.4, 1.0, 0.5), true, -1.0, true)
-	_over.draw_rect(r, Color(1, 1, 1, 0.16), false, 1.0)
+		_over.draw_circle(Vector2(10, r.size.y - 10), 2.6, Color(1.0, 0.3, 0.25) if enemy else Color(0.4, 1.0, 0.5), true, -1.0, true)
+	_over.draw_rect(r, Color(col, 0.55), false, 1.5)
 
 
 # --- Lit meshes -------------------------------------------------------------------

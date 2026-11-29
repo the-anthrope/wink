@@ -225,11 +225,12 @@ void fragment() {
 	NORMAL = normalize(mat3(VIEW_MATRIX) * (MODEL_NORMAL_MATRIX * nobj)) * (FRONT_FACING ? 1.0 : -1.0);
 	EMISSION = col * glow * 0.9 * (1.0 - dim) + vec3(1.0, 0.55, 0.15) * edge * 2.5 + vec3(1.0, 0.8, 0.5) * flash * 0.25;
 	if (frame_px) {
-		// Bare steel; a warm glow while it goes up, cold and dark while it waits.
+		// Bare steel; a warm glow while it goes up, a red pulse while it waits for power.
 		float wait = step(1.5, skeleton);
+		float beat = 0.55 + 0.45 * sin(TIME * 5.0);
 		ALBEDO = vec3(0.16, 0.17, 0.17);
 		METALLIC = 0.7;
 		ROUGHNESS = 0.5;
-		EMISSION = mix(vec3(0.9, 0.55, 0.2) * 0.25, vec3(0.0), wait);
+		EMISSION = mix(vec3(0.9, 0.55, 0.2) * 0.25, vec3(1.0, 0.18, 0.1) * 1.4 * beat, wait);
 	}
 }

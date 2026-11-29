@@ -4,7 +4,8 @@ The HUD. It holds no rules; it calls `Battle`, which issues orders.
 
 | File | What it holds |
 |---|---|
-| `hud.gd` | Top bar (money, energy, units, clock), command card with tabs, placement bar, hints, alerts, pause and end screens. |
+| `hud.gd` | Top bar (money, energy, units, clock), command card with tabs, placement bar, hints, alerts, the research screen (RESEARCH beside INTEL), pause and end screens. |
+| `mil_sym.gd` | NATO APP-6 style map symbols and tactical graphics (objectives, axes of advance, phase lines) for the menus' maps. |
 | `coach.gd` | The training coach: spotlight, marker, fingertip and instruction card for the training levels' "teach" steps. The HUD tells it what to point at. |
 | `portrait.gd` | The radio's speaker portrait: a drawn face shown as a live camera feed. |
 | `card_button.gd` | The big square command button: tap to act, hold to cancel or read. |

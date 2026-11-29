@@ -19,7 +19,6 @@ var sfx: Sfx
 var music: MusicDirector         ## Sets the score's tension from the fight (not when spectating).
 var side: int = 0
 var spectate: bool = false
-var pick_kind: int = -2   ## The ALL / INF / VEH pick that made the selection (-1 all), or -2.
 var paused: bool = false
 var over: bool = false
 var assault: bool = false   ## Off: units go where they are told and only shoot back on the way.
@@ -437,7 +436,7 @@ func _on_event(ev: Array) -> void:
 					UiKit.buzz(40)
 		World.EV_BOUNTY:
 			if int(ev[1]) == side:
-				hud.float_text("+%d" % int(ev[2]), view.cell_pos(ev[3], ev[4], 0.6), Color(0.86, 0.85, 0.8, 0.85))
+				hud.float_text("+%d" % int(ev[2]), view.cell_pos(ev[3], ev[4], 0.6), UiKit.AMBER)
 		World.EV_POWER:
 			var b: int = ev[1]
 			if world.b_side[b] == side and int(ev[2]) == 0 and world.b_hp[b] > 0:
@@ -877,7 +876,6 @@ func _command(pos: Vector2) -> void:
 
 func select_units(ids: PackedInt32Array) -> void:
 	sel_units = ids
-	pick_kind = -2
 	sel_bld = -1
 	sel_ruin = -1
 	# An empty group was tapped first: these units go into it.
@@ -969,7 +967,6 @@ func select_kind(kind: int) -> void:
 	if all.is_empty():
 		hud.toast("No %s" % ("units" if kind < 0 else ("infantry" if kind == Tables.KIND_INF else "vehicles")), UiKit.DIM)
 	select_units(all)
-	pick_kind = kind
 	if kind >= 0:
 		note_ui("kind")
 	else:

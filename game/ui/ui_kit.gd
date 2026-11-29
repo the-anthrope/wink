@@ -11,11 +11,11 @@ extends RefCounted
 const INK := Color(0.93, 0.92, 0.87)
 const DIM := Color(0.74, 0.77, 0.77)
 const MUTED := Color(0.57, 0.61, 0.62)
-const PANEL := Color(0.075, 0.09, 0.1, 0.94)   ## Matte graphite, about #151A1D.
+const PANEL := Color(0.05, 0.06, 0.066, 0.95)
 const PANEL_HI := Color(0.12, 0.138, 0.148, 0.97)
 const TILE := Color(0.105, 0.12, 0.13, 1.0)
 const EDGE := Color(0.42, 0.48, 0.5, 0.9)
-const LINE := Color(0.224, 0.259, 0.278, 0.9)   ## The hairline round a plate, about #394247.
+const LINE := Color(1, 1, 1, 0.08)
 const AMBER := Color(1.0, 0.72, 0.2)
 const GREEN := Color(0.45, 0.9, 0.45)
 const RED := Color(1.0, 0.34, 0.26)
@@ -115,8 +115,8 @@ static func wordmark() -> Font:
 
 # --- Surfaces ---------------------------------------------------------------
 
-## A flat plate: one colour, a hairline edge, corners softened by two
-## pixels. `cut` is kept for callers; any value above 0 softens.
+## A flat plate: one colour, a hairline edge, the top-left and bottom-right
+## corners cut off square.
 static func flat(fill: Color, edge: Color = LINE, cut: int = 6, border: int = 1, shadow: int = 0) -> StyleBoxFlat:
 	var key := "%s|%s|%d|%d|%d" % [fill.to_html(), edge.to_html(), cut, border, shadow]
 	if _styles.has(key):
@@ -127,8 +127,9 @@ static func flat(fill: Color, edge: Color = LINE, cut: int = 6, border: int = 1,
 		sb.border_color = edge
 		sb.set_border_width_all(border)
 	if cut > 0:
-		sb.set_corner_radius_all(2)
-		sb.corner_detail = 2
+		sb.corner_radius_top_left = cut
+		sb.corner_radius_bottom_right = cut
+		sb.corner_detail = 1
 	sb.anti_aliasing = true
 	sb.anti_aliasing_size = 0.7
 	if shadow > 0:
@@ -166,15 +167,13 @@ static func panel(color: Color = PANEL, _radius: int = 16, shadow: int = 0) -> P
 
 
 ## A short amber stroke along the top edge of a panel, after its cut corner.
-## Kept for callers: the short amber tab panels once wore. Amber is now only
-## the signal for the next action (Codex review, 2026-11-30), so it draws
-## nothing.
-static func accent(_p: CanvasItem, _col: Color = AMBER, _length: float = 28.0, _at_x: float = 10.0) -> void:
-	pass
+static func accent(p: CanvasItem, col: Color = AMBER, length: float = 28.0, at_x: float = 10.0) -> void:
+	p.draw.connect(func() -> void:
+		p.draw_rect(Rect2(Vector2(at_x, 0), Vector2(length, 2)), col))
 
 
 static var _sheen_tex: GradientTexture2D
-const MATTE := true   ## Plates are matte: no light along the top edge (Codex review, 2026-11-30).
+const MATTE := false   ## The owner's plates keep their light along the top edge.
 
 ## A restrained surface finish over a plate: a little light at the top
 ## edge, a little shade toward the bottom.

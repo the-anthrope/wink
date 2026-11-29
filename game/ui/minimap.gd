@@ -199,8 +199,8 @@ func _draw_view() -> void:
 		var q := o + Vector2(clampf(g.x, 0, wd.w), clampf(g.z, 0, wd.h)) * s
 		lo = lo.min(q)
 		hi = hi.max(q)
-	_view.draw_rect(Rect2(lo, hi - lo), Color(0, 0, 0, 0.4), false, 2.6)
-	_view.draw_rect(Rect2(lo, hi - lo), Color(0.92, 0.91, 0.86, 0.85), false, 1.2)
+	_view.draw_rect(Rect2(lo, hi - lo), Color(0, 0, 0, 0.55), false, 3.5)
+	_view.draw_rect(Rect2(lo, hi - lo), Color(1, 1, 1, 0.95), false, 1.6)
 	for p in _pings:
 		var t: float = p["t"]
 		var k := fmod(t, 1.0)

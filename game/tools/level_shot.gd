@@ -5,7 +5,7 @@ extends SceneTree
 ##   godot --path game --resolution 1600x900 --script res://tools/level_shot.gd -- <level id> <out.png> [seconds] [action]
 ##   (add --phone-ui after the action for the phone's larger interface)
 ##
-## Actions: research (open the research tab), build (open the build tab),
+## Actions: research (a lab, a project under way, the research screen open), build (open the build tab),
 ## place (the build tab with a power plant being placed),
 ## hold (open the long-hold menu on the High Command, or the first building),
 ## wall (the long-hold menu on a wall), unpower (remove your power plants),
@@ -138,8 +138,31 @@ func _act() -> void:
 			_battle.hud._intel_dot.visible = true
 			for k in 3:
 				_battle.hud.shout(ids[k], 1 if k == 0 else 0)
-		"research", "build", "place":
-			_battle.hud._tab = Hud.TAB_RES if _action == "research" else Hud.TAB_BUILD
+		"research":
+			# A Research Lab by the High Command, one project under way, and
+			# the research screen open on it.
+			wd.s_money[0] = 9000
+			for b in wd.b_top:
+				if wd.b_hp[b] > 0 and wd.b_side[b] == 0 and wd.b_type[b] == Tables.B_HQ:
+					for r in range(4, 14):
+						var done := false
+						for dx in range(-r, r + 1):
+							if wd.place_error(0, Tables.B_LAB, wd.b_x[b] + dx, wd.b_y[b] - r, 0, -1, false) == "":
+								wd.add_building(0, Tables.B_LAB, wd.b_x[b] + dx, wd.b_y[b] - r, true)
+								done = true
+								break
+						if done:
+							break
+					break
+			for k in 3:
+				wd.step()
+			_battle.research(0)
+			for k in 40:
+				wd.step()
+			_battle.hud._fill()
+			_battle.hud._open_research()
+		"build", "place":
+			_battle.hud._tab = Hud.TAB_BUILD
 			_battle.hud._card_closed = false
 			_battle.hud._fill()
 			if _action == "place":

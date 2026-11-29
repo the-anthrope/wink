@@ -49,6 +49,12 @@ Facts you must take into account:
   icon"). Keep it; judge only its finish.
 - The subtitle "Inspired by The Art of War ~ Sun Tzu" under the title is
   the owner's; keep it.
+- The HUD layout is the owner's and locked: separate FUNDS / POWER / UNITS /
+  TIME pills with captions, each lit on its own; ALL / INF / VEH over the
+  minimap with squads I-III and BOX on a vertical rail beside it; a command
+  card of fixed size with its tabs; RESEARCH beside INTEL opening a full
+  research screen. Do not propose merging, moving or restyling these; judge
+  only finish and legibility within them.
 - There are no mission pictures; maps, marks and panels are drawn in code
   (the survey maps are the real battlefields, drawn from their terrain).
 - Progress shown may be fake (a test profile with the first levels won).
