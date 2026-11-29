@@ -436,7 +436,8 @@ func _on_event(ev: Array) -> void:
 					UiKit.buzz(40)
 		World.EV_BOUNTY:
 			if int(ev[1]) == side:
-				hud.float_text("+%d" % int(ev[2]), view.cell_pos(ev[3], ev[4], 0.6), UiKit.AMBER)
+				if hud.money_matters():
+					hud.float_text("+%d" % int(ev[2]), view.cell_pos(ev[3], ev[4], 0.6), UiKit.AMBER)
 		World.EV_POWER:
 			var b: int = ev[1]
 			if world.b_side[b] == side and int(ev[2]) == 0 and world.b_hp[b] > 0:

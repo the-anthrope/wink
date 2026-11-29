@@ -703,6 +703,18 @@ static func _m4() -> Draft:
 	d.pu(TANK, 38, 78)
 	d.pu(TANK, 40, 78)
 	d.pu(TANK, 42, 78)
+	# The owner's ruling (2026-11-30): the strike group was too thin for the
+	# quarry. Ten more soldiers and six more vehicles, four of them rocket
+	# artillery to break the cutting's guns from out of their reach.
+	d.pu(RIFLES, 37, 74, 4)
+	d.pu(ROCKETS, 42, 74, 4)
+	d.pu(MARKSMEN, 43, 74, 2)
+	d.pu(TANK, 36, 78)
+	d.pu(TANK, 44, 78)
+	d.pu(ARTY, 37, 79)
+	d.pu(ARTY, 39, 79)
+	d.pu(ARTY, 41, 79)
+	d.pu(ARTY, 43, 79)
 	# The outpost. The plant outside the west cutting is its weak point:
 	# lose it and the guns in the south cutting (listed last) go dark.
 	d.eb(HQ, 39, 22, "outpost")

@@ -15,6 +15,9 @@ const MARCH_SLACK := 3      ## Cells beyond a close-standing clump's own room th
 const MARCH_LINK := 2       ## Units this many cells apart, or nearer, belong to one clump.
 const MARCH_WAIT := 8       ## Ticks at most a body waits for its members to finish the step they are on.
 const MARCH_RINGS := 14     ## How far from the goal a second body may be set down.
+const PRESS_CELLS := 2      ## Cells at most a fighting unit steps up to let the rear in, for one target.
+const PRESS_HEALTH_PCT := 60  ## Only a unit in better health than this steps up.
+const PRESS_TICKS := 6      ## How long a call to step up stands.
 const FIELD_BUDGET := 1400  ## Cells of flow field worked out per tick.
 const FIELD_MAX := 20
 const FIELD_INF := 1 << 28
@@ -163,6 +166,8 @@ var u_dir: PackedInt32Array
 var u_prem: PackedInt32Array  ## Tenths of a tick carried from one step to the next.
 var u_march: PackedInt32Array ## The march it is on (a number it shares with its mates), or 0. See _march_plan.
 var u_slow: PackedInt32Array  ## Tenths of a tick added to its every step on a march: all keep the slowest one's pace.
+var u_press: PackedInt32Array ## Until this tick a friend held up behind it is calling it to step up (see _press_forward).
+var u_crept: PackedByteArray  ## Cells it has stepped up for its present target.
 var u_slot: PackedByteArray   ## A soldier's place in its cell (see SLOT_X, SLOT_Y).
 var u_pslot: PackedByteArray  ## Its place before its last step, for drawing the walk.
 var u_order: PackedInt32Array
@@ -383,7 +388,7 @@ func _init(map_data: MapData, sides: int, teams: PackedInt32Array = [], parties:
 	u_cool.resize(MAX_UNITS); u_burst.resize(MAX_UNITS); u_wait.resize(MAX_UNITS); u_stuck.resize(MAX_UNITS)
 	u_need.resize(MAX_UNITS); u_avoid.resize(MAX_UNITS); u_chase.resize(MAX_UNITS)
 	u_field.resize(MAX_UNITS); u_ofield.resize(MAX_UNITS); u_slot.resize(MAX_UNITS); u_pslot.resize(MAX_UNITS); u_prem.resize(MAX_UNITS)
-	u_march.resize(MAX_UNITS); u_slow.resize(MAX_UNITS)
+	u_march.resize(MAX_UNITS); u_slow.resize(MAX_UNITS); u_press.resize(MAX_UNITS); u_crept.resize(MAX_UNITS)
 	u_field.fill(-1)
 	u_ofield.fill(-1)
 	u_script.resize(MAX_UNITS)
@@ -584,6 +589,8 @@ func add_unit(side: int, cls: int, x: int, y: int) -> int:
 	u_prem[i] = 0
 	u_march[i] = 0
 	u_slow[i] = 0
+	u_press[i] = 0
+	u_crept[i] = 0
 	u_dep[i] = 0
 	u_field[i] = -1
 	u_ofield[i] = -1
@@ -838,6 +845,7 @@ func _apply(o: Array) -> void:
 				if _mine(side, i):
 					u_order[i] = O_ATTACK
 					u_march[i] = 0
+					u_crept[i] = 0
 					u_field[i] = -1
 					u_ofield[i] = -1
 					u_target[i] = ref
@@ -989,6 +997,8 @@ func _do_move(side: int, ids: PackedInt32Array, x: int, y: int, attack: bool, ar
 			taken[c] = int(taken.get(c, 0)) + (1 if inf else INF_SLOTS)
 		u_march[i] = 0
 		u_slow[i] = 0
+		u_press[i] = 0
+		u_crept[i] = 0
 		u_order[i] = O_AMOVE if attack else O_MOVE
 		u_dx[i] = c % w
 		u_dy[i] = c / w
@@ -1779,6 +1789,7 @@ func _step_unit(i: int) -> void:
 			u_chase[i] = 0
 			u_cbest[i] = 1 << 20
 			u_cfail[i] = 0
+			u_crept[i] = 0
 
 	var hold := false
 	if tgt != -1:
@@ -1792,6 +1803,8 @@ func _step_unit(i: int) -> void:
 		if st == 0:
 			if order != O_MOVE:
 				hold = true
+				if u_press[i] >= tick and u_move_t[i] == 0 and _press_forward(i):
+					return
 			var ready := true
 			if uc_deploy[cls] > 0:
 				if u_move_t[i] == 0 and hold and u_dep[i] < uc_deploy[cls]:
@@ -2495,6 +2508,9 @@ func _make_way(i: int, c: int) -> void:
 	var gy := u_dy[i] - u_y[i]
 	var len := maxi(1, maxi(absi(gx), absi(gy)))
 	for e in who:
+		# A friend fighting from where it stands is called to step up.
+		if e != i and u_hp[e] > 0 and u_side[e] == u_side[i] and u_target[e] != -1 and u_move_t[e] == 0:
+			u_press[e] = tick + PRESS_TICKS
 		if e == i or u_hp[e] <= 0 or s_team[u_side[e]] != team or u_order[e] != O_IDLE or u_target[e] != -1:
 			continue
 		if u_move_t[e] > 0 or u_dep[e] > 0 or u_side[e] != u_side[i]:
@@ -2528,6 +2544,64 @@ func _make_way(i: int, c: int) -> void:
 			spot = u_dy[i] * w + u_dx[i]
 		var ids: PackedInt32Array = [e]
 		_do_move(u_side[e], ids, spot % w, spot / w, false)
+
+
+## A unit fighting from where it stands, with a friend held up behind it,
+## steps one cell nearer its target so the friend can come up into range
+## too: a short move (PRESS_CELLS at most for one target), and only by a
+## unit in good health (over PRESS_HEALTH_PCT), so the fresh go forward and
+## the hurt stay where they are. Artillery, which fights from afar, never
+## does. The unit's order is untouched: when the fight is over it goes on
+## to where it was sent (or back to its post). Uses the target cell
+## (_tx, _ty) the last _range_state left.
+func _press_forward(i: int) -> bool:
+	var cls := u_cls[i]
+	if u_crept[i] >= PRESS_CELLS or uc_deploy[cls] > 0 or wp_min[uc_weapon[cls]] > 0:
+		return false
+	if u_hp[i] * 100 <= uc_hp[cls] * PRESS_HEALTH_PCT:
+		return false
+	var x := u_x[i]
+	var y := u_y[i]
+	var kind := uc_kind[cls]
+	var cost := cost_inf if kind == Tables.KIND_INF else cost_veh
+	var best := -1
+	var best_d := (x - _tx) * (x - _tx) + (y - _ty) * (y - _ty)
+	for dir in 8:
+		var nx := x + Pathfinder.DX[dir]
+		var ny := y + Pathfinder.DY[dir]
+		if nx < 0 or ny < 0 or nx >= w or ny >= h:
+			continue
+		# Never right up against what it is shooting at.
+		if maxi(absi(nx - _tx), absi(ny - _ty)) < 2:
+			continue
+		var c := ny * w + nx
+		if cost[c] == 0 or occ_bld[c] != 0 or not room_for(kind, c):
+			continue
+		if nx != x and ny != y:
+			var a := y * w + nx
+			var b := ny * w + x
+			if cost[a] == 0 or occ_bld[a] != 0 or cost[b] == 0 or occ_bld[b] != 0:
+				continue
+		var d := (nx - _tx) * (nx - _tx) + (ny - _ty) * (ny - _ty)
+		if d < best_d:
+			best_d = d
+			best = c
+	if best < 0:
+		return false
+	u_march[i] = 0
+	_shift(i, best)
+	u_dir[i] = dir_of(best % w - x, best / w - y)
+	var p := unit_period(i, best, best % w != x and best / w != y)
+	u_move_t[i] = p
+	u_move_total[i] = p
+	u_crept[i] += 1
+	u_press[i] = 0
+	# The way it was on no longer starts where it stands.
+	if u_field[i] < 0 and u_pi[i] < u_path[i].size():
+		u_path[i] = PackedInt32Array()
+		u_pi[i] = 0
+		u_need[i] = 1
+	return true
 
 
 ## A hostile wall right next to a unit that could not reach its goal.

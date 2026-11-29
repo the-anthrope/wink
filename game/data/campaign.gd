@@ -129,8 +129,8 @@ const LEVELS: Array[Dictionary] = [
 		],
 		"objectives": ["Destroy the quarry command post"],
 		"par": 540, "map": "m4",
-		"build": [], "units": ["rifles", "rockets", "marksmen", "scout", "ifv", "tank"], "research": [],
-		"granted": ["vests", "optics", "engines", "marksman"], "enemy_granted": ["vests", "concrete"],
+		"build": [], "units": ["rifles", "rockets", "marksmen", "scout", "ifv", "tank", "arty"], "research": [],
+		"granted": ["vests", "optics", "engines", "marksman", "ap", "artillery"], "enemy_granted": ["vests", "concrete"],
 		"money": 0, "player_life": "all", "enemy_life": "hq", "ai": true, "ai_tempo_pct": 100,
 	},
 	{

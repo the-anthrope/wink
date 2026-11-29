@@ -977,6 +977,8 @@ func _fill() -> void:
 	if _res_btn != null:
 		_res_btn.visible = _research_shown()
 		_res_div.visible = _res_btn.visible
+	# Money that nothing can be bought with (a strike with no base) is not shown.
+	(_pills["funds"] as Control).visible = shown("funds") and money_matters()
 	var any_tab := false
 	for t in _tabs.size():
 		_tabs[t].visible = _tab_shown(t)
@@ -1024,6 +1026,12 @@ func _tab_shown(t: int) -> bool:
 
 ## Whether there is research to show: a Research Lab may be built or stands,
 ## and at least one project is offered in this operation.
+## Whether this battle has anything to spend money on: something to build,
+## train or research. A strike with no base has not, and shows no funds.
+func money_matters() -> bool:
+	return _tab_shown(TAB_BUILD) or _tab_shown(TAB_INF) or _tab_shown(TAB_VEH) or _research_shown()
+
+
 func _research_shown() -> bool:
 	var wd := battle.world
 	var s := battle.side
@@ -2554,6 +2562,7 @@ func _apply_lean() -> void:
 		_lean_on[key] = on
 	_intel_div.visible = _intel_btn.visible
 	_time_div.visible = (_pills["time"] as Control).visible
+	(_pills["funds"] as Control).visible = shown("funds") and money_matters()
 	# A rule only between two buttons on show.
 	for k in _pick_divs.size():
 		var before := false
@@ -3325,7 +3334,7 @@ func _fill_figures() -> void:
 		return
 	for key: String in _figs_tabs:
 		var tb: Tab = _figs_tabs[key]
-		tb.visible = shown(key)
+		tb.visible = shown(key) and (key != "funds" or money_matters())
 		tb.active = key == _figs_key
 		tb.queue_redraw()
 	for box: Control in [_figs_list, _figs_detail, _figs_action]:

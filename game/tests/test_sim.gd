@@ -1231,3 +1231,53 @@ func test_a_body_on_the_move_takes_a_new_order_as_one() -> void:
 	check_eq(whole, ids.size(), "turned in mid-march, it keeps its shape")
 	check_eq(last, first, "and still arrives in one tick")
 	check_eq(_middle(wd, ids), Vector2i(30, 44), "at the new point")
+
+
+## Three tanks in a one-cell cutting, sent to attack a bunker at its end;
+## returns [world, the tanks front to back, the bunker].
+func _cutting(front_hp_pct: int) -> Array:
+	var m := MapData.blank(48, 32)
+	for x in 48:
+		for y in 32:
+			if y != 16:
+				m.terrain[y * 48 + x] = Tables.T_ROCK
+	var wd := World.new(m, 2)
+	var bunker := wd.add_building(1, Tables.B_HQ, 40, 15, true)
+	var tanks: PackedInt32Array = []
+	for k in 3:
+		tanks.append(wd.add_unit(0, Tables.U_TANK, 12 - k, 16))
+	wd.u_hp[tanks[0]] = wd.uc_hp[Tables.U_TANK] * front_hp_pct / 100
+	wd.order_move(0, tanks, 39, 16, true)
+	return [wd, tanks, bunker]
+
+
+func test_in_a_fight_the_healthy_front_steps_up_so_the_rear_can_fire() -> void:
+	var made := _cutting(100)
+	var wd: World = made[0]
+	var tanks: PackedInt32Array = made[1]
+	var rng := wd.unit_range(tanks[0])
+	var first_stop := -1
+	wd.step()
+	var sent := wd.u_dx[tanks[0]]
+	for t in 600:
+		wd.step()
+		if first_stop < 0 and wd.u_target[tanks[0]] != -1 and wd.u_move_t[tanks[0]] == 0:
+			first_stop = wd.u_x[tanks[0]]
+	check(first_stop > 0, "the front tank finds the building and stops to fire")
+	var stepped := wd.u_x[tanks[0]] - first_stop
+	check(stepped >= 1 and stepped <= World.PRESS_CELLS, "the front tank steps up a cell or two for those behind (%d)" % stepped)
+	check(wd.u_x[tanks[1]] > first_stop - 1, "and the second comes up into the room it left")
+	check_eq(wd.u_order[tanks[0]], World.O_AMOVE, "its order stands: it still means to go where it was sent")
+	check_eq(wd.u_dx[tanks[0]], sent, "to the same place")
+	# A front tank that is badly hurt stays where it is.
+	var hurt := _cutting(50)
+	var wd2: World = hurt[0]
+	var tanks2: PackedInt32Array = hurt[1]
+	wd2.b_hp[int(hurt[2])] = 100000
+	var stop2 := -1
+	for t in 300:
+		wd2.step()
+		if stop2 < 0 and wd2.u_target[tanks2[0]] != -1 and wd2.u_move_t[tanks2[0]] == 0:
+			stop2 = wd2.u_x[tanks2[0]]
+	if wd2.u_hp[tanks2[0]] > 0:
+		check_eq(wd2.u_x[tanks2[0]], stop2, "a hurt tank holds its ground")
