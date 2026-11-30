@@ -593,14 +593,19 @@ func confirm(title: String, lines: PackedStringArray, ok: String, on_ok: Callabl
 	v.add_child(row)
 	var cancel := MenuKit.FlatButton.new("CANCEL", 200, 60)
 	cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cancel.size_flags_stretch_ratio = 5.0
+	cancel.fill = Color(0.15, 0.165, 0.18, 0.98)
+	cancel.edge = Color(0, 0, 0, 0)
 	cancel.pressed.connect(func() -> void:
 		click()
 		close_modal())
 	row.add_child(cancel)
 	var yes := MenuKit.FlatButton.new(ok, 260, 60)
 	yes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	yes.fill = Color(0.455, 0.157, 0.125, 0.98)
-	yes.edge = Color(0.796, 0.412, 0.357)
+	yes.size_flags_stretch_ratio = 4.0
+	yes.fill = Color(0.13, 0.085, 0.085, 0.98)
+	yes.edge = Color(0.796, 0.412, 0.357, 0.7)
+	yes.text_col = MenuKit.CORAL.lightened(0.25)
 	yes.pressed.connect(func() -> void:
 		close_modal()
 		on_ok.call())
@@ -677,7 +682,7 @@ func _make_main_scrim() -> Control:
 ## blurred, greyed and darkened, darkest behind the reading column.
 func _make_sub_scrim() -> Control:
 	var root := _full(Control.new())
-	root.add_child(UiKit.backdrop(0.7, 0.56, 2.6, 0.5, Vector2(0.35, 0.5)))
+	root.add_child(UiKit.backdrop(0.75, 0.62, 2.6, 0.5, Vector2(0.35, 0.5)))
 	var ink := Color(0.012, 0.016, 0.02)
 	var side := UiKit.gradient(PackedFloat32Array([0.0, 0.6, 1.0]),
 		PackedColorArray([Color(ink, 0.45), Color(ink, 0.15), Color(ink, 0.3)]), Vector2(0, 0), Vector2(1, 0))

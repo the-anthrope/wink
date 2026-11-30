@@ -128,7 +128,7 @@ func _recon(id: String, room: Vector2, accent: Color) -> Control:
 	var m := SurveyMap.rendered(String(Campaign.level(id).get("map", id)), md, false, 0.95)
 	var obj_name := String(Campaign.level(id).get("obj", "OBJ"))
 	var view := SurveyMap.view(m, room, func(over: Control, k: Vector2) -> void:
-		over.draw_rect(Rect2(Vector2.ZERO, over.size), Color(0.035, 0.045, 0.05, 0.22))
+		over.draw_rect(Rect2(Vector2.ZERO, over.size), Color(0.035, 0.045, 0.05, 0.1))
 		# The enemy's works in APP-6: its headquarters, its defences and what
 		# it trains in; the rest show in the picture itself. The most telling
 		# first, each later one set clear of those before it on a short leader.
@@ -166,14 +166,25 @@ func _recon(id: String, room: Vector2, accent: Color) -> Control:
 			goal = (Vector2(md.starts[1]) + Vector2(0.5, 0.5)) * k
 			r0 = clampf(minf(minf(goal.x, over.size.x - goal.x), minf(goal.y, over.size.y - goal.y)) - 5.0, 14.0, 26.0)
 			plate = MilSym.objective_plate(goal, Vector2(r0, r0 * 0.8), obj_name, frame)
-		var keep_off := plate.grow(13.0)
-		var gap := 26.0
+		var keep_off := plate.grow(22.0)
+		var gap := 27.0
+		# The outline is the target's alone: every other mark stands outside it.
+		var ring := r0 + 20.0
 		var set_down: Array[Vector2] = []
 		for mk: Array in marks:
 			var true_at: Vector2 = mk[2]
 			var at := true_at
-			for go_round in 10:
+			var is_target := has_goal and int(mk[3]) == MilSym.HQ and true_at.distance_to(goal) < r0
+			if is_target:
+				at = goal
+			for go_round in 14:
+				if is_target:
+					break
 				var clear := true
+				if has_goal and at.distance_to(goal) < ring:
+					var out := (at - goal).normalized() if at.distance_to(goal) > 0.5 else Vector2.from_angle(float(set_down.size()) * 2.4)
+					at = goal + out * (ring + 1.0)
+					clear = false
 				for q: Vector2 in set_down:
 					var d := at - q
 					if d.length() < gap:

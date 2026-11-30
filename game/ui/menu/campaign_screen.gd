@@ -12,8 +12,11 @@ var arg: String = ""   ## A level id to select, or "" for the next level.
 
 ## Labels go above an objective, or below or beside it where neighbours
 ## or the map's edge crowd it.
-const BELOW := ["m5"]
-const RIGHT := ["t1", "m1"]
+const BELOW := ["m5", "m4", "m2"]
+const RIGHT := ["m1"]
+const LEFT: Array[String] = []
+
+static var _levels: Dictionary = {}   ## Level id -> its built battlefield (CampaignMaps.build), for the dossier's map.
 
 var _map: OpMap
 var _dossier: VBoxContainer
@@ -59,7 +62,7 @@ func build() -> void:
 		var room := body.size
 		if room.y < 50.0:
 			return
-		var mw := floorf(minf(room.y * 112.0 / 84.0, room.x - (400.0 if c else 430.0) - gutter))
+		var mw := floorf(minf(minf(room.y, body_h) * 112.0 / 84.0, room.x - (400.0 if c else 430.0) - gutter))
 		if absf(mw - fit.custom_minimum_size.x) > 1.0 or absf(_rail_h - mw * 84.0 / 112.0) > 1.0:
 			_rail_h = floorf(mw * 84.0 / 112.0)
 			fit.custom_minimum_size = Vector2(mw, _rail_h)
@@ -137,38 +140,46 @@ func _select(i: int, sound: bool = true) -> void:
 	where.custom_minimum_size.x = 330
 	_dossier.add_child(where)
 	_dossier.add_child(MenuKit.gap(14 if c else 18))
-	# The level's sketch: the same survey drawing as its briefing's art.
-	# The level's own ground from above, cropped to the dossier's frame;
-	# greyed while locked.
-	var pic_path := "res://assets/maps/%s.jpg" % String(info.get("map", id))
-	var art := Control.new()
-	art.custom_minimum_size = Vector2(0, 96 if c else 150)
-	art.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	art.clip_contents = true
-	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if ResourceLoader.exists(pic_path):
-		var tr := TextureRect.new()
-		tr.texture = load(pic_path)
-		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tr.modulate = Color(0.9, 0.92, 0.92) if st > 0 else Color(0.45, 0.47, 0.48)
-		art.add_child(tr)
-		var edge := Control.new()
-		edge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		edge.draw.connect(func() -> void: edge.draw_rect(Rect2(Vector2.ZERO, edge.size), Color(1, 1, 1, 0.14), false, 1.0))
-		art.add_child(edge)
-	else:
-		art.draw.connect(func() -> void:
-			var r := Rect2(Vector2.ZERO, art.size)
-			art.draw_style_box(MenuKit.soft(Color(0.141, 0.169, 0.161, 0.92), Color(1, 1, 1, 0.08), 2), r)
-			MenuKit.topo(art, r.grow(-2.0), _sel + 1, Color(0.62, 0.72, 0.78, 0.09))
-			var acc := Color(MenuKit.LOCK_TEXT, 0.65) if st == 0 else accent
-			MenuKit.motif(art, id, r.grow(-8.0), Color(0.78, 0.84, 0.86, 0.75), acc, Color(0.85, 0.47, 0.41, 0.5 if st == 0 else 0.95)))
-	_dossier.add_child(art)
-	_dossier.add_child(MenuKit.gap(16 if c else 20))
+	# The level's whole ground as a small survey (your start, the way, the
+	# objective), and the objectives in words beside it; greyed while locked.
+	var look := HBoxContainer.new()
+	look.add_theme_constant_override("separation", 18)
+	look.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dossier.add_child(look)
+	var side := 164.0 if c else 200.0
+	var survey := _survey(id, side)
+	if st == 0:
+		survey.modulate = Color(0.62, 0.64, 0.65)
+	look.add_child(survey)
+	# (Held in a frame the survey's height: a long list never makes the
+	# dossier taller than the map beside it.)
+	var holder := Control.new()
+	holder.custom_minimum_size = Vector2(150, side)
+	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	holder.clip_contents = true
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	look.add_child(holder)
+	var objs := VBoxContainer.new()
+	objs.add_theme_constant_override("separation", 6)
+	objs.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	objs.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(objs)
+	objs.add_child(MenuKit.section("Objectives"))
+	for o: String in info["objectives"]:
+		var ob := MenuKit.bullet(o, 16, Color(0.9, 0.9, 0.86) if st > 0 else MenuKit.LOCK_TEXT)
+		var ol := ob.get_child(1) as Label
+		ol.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		ol.add_theme_constant_override("line_spacing", 0)
+		ol.custom_minimum_size.x = 120
+		ol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		objs.add_child(ob)
+	# What is left of the dossier's height opens here, so the action sits at its foot.
+	var slack := Control.new()
+	slack.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	slack.custom_minimum_size.y = 12 if c else 18
+	slack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dossier.add_child(slack)
 	# The record on ruled lines, the same four figures whether or not the
 	# level has been won: best time, score, stars, par.
 	var b := menu.best(id)
@@ -184,8 +195,8 @@ func _select(i: int, sound: bool = true) -> void:
 	var fs := 24
 	var quiet := Color(0.6, 0.63, 0.65)
 	var cells: Array[Control] = [
-		MenuKit.figure("Best time", Campaign.clock(int(b.get("time", 0))) if won else "–:––", UiKit.INK if won else quiet, fs),
-		MenuKit.figure("Score", UiKit.money(int(b.get("score", 0))) if won else "– –", UiKit.INK if won else quiet, fs)]
+		MenuKit.figure("Best time", Campaign.clock(int(b.get("time", 0))) if won else "—", UiKit.INK if won else quiet, fs),
+		MenuKit.figure("Score", UiKit.money(int(b.get("score", 0))) if won else "—", UiKit.INK if won else quiet, fs)]
 	var stars_cell := VBoxContainer.new()
 	stars_cell.add_theme_constant_override("separation", 3)
 	stars_cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -204,6 +215,9 @@ func _select(i: int, sound: bool = true) -> void:
 	_dossier.add_child(MenuKit.gap(8))
 	_dossier.add_child(MenuKit.rule())
 	_dossier.add_child(MenuKit.gap(14 if c else 20))
+	var act_row := HBoxContainer.new()
+	act_row.add_theme_constant_override("separation", 20)
+	act_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if st == 0:
 		var note := "Win %s first" % String(Campaign.LEVELS[_sel - 1]["chapter"]) if _sel > 0 else ""
 		if _sel == Campaign.first_mission() and menu.can_skip_training():
@@ -217,22 +231,63 @@ func _select(i: int, sound: bool = true) -> void:
 		ic.draw.connect(func() -> void: UiKit.draw_icon(ic, "lock", Vector2(10, 14), 18.0, MenuKit.LOCK_NOTE))
 		lock.add_child(ic)
 		lock.add_child(UiKit.label(note, 17, MenuKit.LOCK_NOTE))
-		_dossier.add_child(lock)
+		lock.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lock.custom_minimum_size.y = 60 if c else 64
+		act_row.add_child(lock)
 	else:
 		var cap := "OPEN BRIEFING"
 		var go := MenuKit.ActionButton.new(cap, 22, 60 if c else 64)
 		go.pressed.connect(_open.bind(_sel))
-		_dossier.add_child(go)
+		go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		act_row.add_child(go)
+	_dossier.add_child(act_row)
 	if menu.can_skip_training():
-		# A quiet way past the training: words, not a second button.
-		var skip := MenuKit.TextAction.new("SKIP TRAINING", 0)
+		# A quiet way past the training: words beside the action, not a
+		# second button under it.
+		var skip := MenuKit.TextAction.new("SKIP TRAINING", 176)
 		skip.small = true
 		skip.col = UiKit.STEEL.lightened(0.2)
+		skip.custom_minimum_size.y = 60 if c else 64
 		skip.pressed.connect(func() -> void:
 			menu.pick()
 			menu.skip_training()
 			menu.refresh())
-		_dossier.add_child(skip)
+		act_row.add_child(skip)
+
+
+## A level's ground from above as a square survey `side` across: your
+## start, the way in and the objective's outline with its name.
+func _survey(id: String, side: float) -> Control:
+	if not _levels.has(id):
+		_levels[id] = CampaignMaps.build(id)
+	var data: Dictionary = _levels[id]
+	if data.is_empty():
+		var blank := Control.new()
+		blank.custom_minimum_size = Vector2(side, side)
+		return blank
+	var md: MapData = data["map"]
+	var m := SurveyMap.rendered(String(Campaign.level(id).get("map", id)), md, false, 0.95)
+	var obj_name := String(Campaign.level(id).get("obj", "OBJ"))
+	var view := SurveyMap.view(m, Vector2(side, side), func(over: Control, k: Vector2) -> void:
+		if md.starts.size() < 2:
+			return
+		var you := (Vector2(md.starts[0]) + Vector2(0.5, 0.5)) * k
+		var goal := (Vector2(md.starts[1]) + Vector2(0.5, 0.5)) * k
+		var frame := Rect2(Vector2.ZERO, over.size)
+		var r0 := clampf(minf(minf(goal.x, over.size.x - goal.x), minf(goal.y, over.size.y - goal.y)) - 4.0, 9.0, 15.0)
+		var plate := MilSym.objective_plate(goal, Vector2(r0, r0 * 0.8), obj_name, frame)
+		var mid := (you + goal) * 0.5 + Vector2(-(goal - you).y, (goal - you).x).normalized() * (you.distance_to(goal) * 0.12)
+		var way := PackedVector2Array()
+		for q in 21:
+			var t := float(q) / 20.0
+			var pt := you.lerp(mid, t).lerp(mid.lerp(goal, t), t)
+			if pt.distance_to(you) > 13.0 and pt.distance_to(goal) > r0 + 9.0 and not plate.grow(7.0).has_point(pt):
+				way.append(pt)
+		MilSym.route(over, way, Color(0.62, 0.8, 0.94), 2.0)
+		MilSym.objective(over, goal, Vector2(r0, r0 * 0.8), obj_name, MenuKit.PICK_ON, float(id.hash() % 7), false, frame)
+		MilSym.unit(over, you, 11.0, false, MilSym.HQ, false, false))
+	view.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	return view
 
 
 func _open(i: int) -> void:
@@ -290,11 +345,12 @@ class OpMap:
 	var _press := -1
 	var _pic: Texture2D
 	var _labels: Array[Rect2] = []
+	var _badges: Array[Rect2] = []   ## The stars' badges as last drawn (phase lines keep off them).
 
 	const CELLS := Vector2(112, 84)
 	const OFF_WHITE := Color(0.9, 0.9, 0.86)
-	const LOCKED := Color(0.63, 0.655, 0.647)
-	const AXIS := Color(0.86, 0.84, 0.77, 0.2)
+	const LOCKED := Color(0.65, 0.675, 0.66)
+	const AXIS := Color(0.86, 0.84, 0.77, 0.15)
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_STOP
@@ -365,7 +421,7 @@ class OpMap:
 		draw_rect(r, Color(0.07, 0.085, 0.09, 0.9))
 		var f := _frame()
 		if _pic != null:
-			draw_texture_rect(_pic, f, false, Color(0.84, 0.87, 0.86))
+			draw_texture_rect(_pic, f, false, Color(0.74, 0.77, 0.76))
 		# A fine grid over the ground, as on a printed map.
 		for g in range(1, 8):
 			var t := float(g) / 8.0
@@ -376,19 +432,19 @@ class OpMap:
 		if states.size() < n:
 			return
 		# Phase lines where the operation crosses the Askel and meets the Tarn.
-		_phase(cell(Vector2(1, 64)), cell(Vector2(110, 60)), "ASKEL")
+		_phase(cell(Vector2(1, 61)), cell(Vector2(110, 60)), "ASKEL")
 		_phase(cell(Vector2(1, 28)), cell(Vector2(110, 26)), "TARN")
 		# The main effort, firebase to Keep.
 		var axis_pts := PackedVector2Array()
-		for c: Vector2 in [Vector2(16, 60), Vector2(24, 50), Vector2(31, 40), Vector2(36, 30), Vector2(41, 20), Vector2(50, 9)]:
+		for c: Vector2 in [Vector2(12, 58), Vector2(20, 48), Vector2(27, 38), Vector2(32, 28), Vector2(38, 18), Vector2(48, 9)]:
 			axis_pts.append(cell(c))
 		# Quiet, under the way and the marks: it is the plan, not the next step.
 		var axis_line := _smooth(axis_pts)
-		draw_polyline(axis_line, AXIS, 6.0, true)
+		draw_polyline(axis_line, AXIS, 15.0, true)
 		var tip := axis_line[axis_line.size() - 1]
 		var along := (tip - axis_line[axis_line.size() - 3]).normalized()
 		var across := Vector2(-along.y, along.x)
-		draw_colored_polygon(PackedVector2Array([tip - along * 4.0 + across * 13.0, tip + along * 18.0, tip - along * 4.0 - across * 13.0]), AXIS)
+		draw_colored_polygon(PackedVector2Array([tip - along * 2.0 + across * 22.0, tip + along * 30.0, tip - along * 2.0 - across * 22.0]), AXIS)
 		# The way in play order: walked off-white, the next leg amber, the rest steel.
 		var rad := _rad()
 		for i in range(1, n):
@@ -397,15 +453,59 @@ class OpMap:
 			var d := (b - a).normalized()
 			a += d * (rad + 12.0)
 			b -= d * (rad + 12.0)
+			var leg := _leg(a, b, i)
+			draw_polyline(leg, Color(0.02, 0.028, 0.032, 0.55 if states[i] > 0 else 0.3), 5.5 if states[i] > 0 else 4.0, true)
 			if states[i] == 2:
-				draw_line(a, b, Color(OFF_WHITE, 0.85), 2.5, true)
+				draw_polyline(leg, Color(OFF_WHITE, 0.9), 2.5, true)
 			elif states[i] == 1:
-				draw_line(a, b, _accent(i), 3.0, true)
+				draw_polyline(leg, _accent(i), 3.0, true)
 			else:
-				MenuKit.dashed(self, a, b, Color(LOCKED, 0.7), 2.0, 7.0)
+				for k in range(0, leg.size() - 1, 2):
+					draw_line(leg[k], leg[k + 1], Color(0.7, 0.74, 0.75, 0.9), 2.0, true)
 		_labels.clear()
+		_badges.clear()
 		for i in n:
 			_labels.append(_objective(i))
+
+	## One leg of the way, from a to b (the ends already pulled clear of
+	## their marks): straight, or bowed to pass clear of any other mark it
+	## would run behind. Returned as short pieces (every other one drawn
+	## makes a dashed line).
+	func _leg(a: Vector2, b: Vector2, i: int) -> PackedVector2Array:
+		var mid := (a + b) * 0.5
+		var d := b - a
+		var len := d.length()
+		var bow := Vector2.ZERO
+		if len > 1.0:
+			var across := Vector2(-d.y, d.x) / len
+			var need := _rad() + 34.0
+			for k in Campaign.LEVELS.size():
+				if k == i or k == i - 1:
+					continue
+				var q := spot(k)
+				var t := clampf((q - a).dot(d) / (len * len), 0.0, 1.0)
+				var near := a + d * t
+				var off := (q - near).dot(across)
+				if absf(off) < need and t > 0.08 and t < 0.92:
+					# Away from that mark, by twice what is missing (a curve
+					# passes half its control point's offset from the chord).
+					var push := -signf(off) if absf(off) > 0.5 else 1.0
+					bow += across * push * (need - absf(off)) * 2.0
+				# And clear of that mark's name plate (as last drawn).
+				if k < _labels.size():
+					var lc := _labels[k].get_center()
+					var lt := clampf((lc - a).dot(d) / (len * len), 0.0, 1.0)
+					var loff := (lc - (a + d * lt)).dot(across)
+					var lneed := maxf(_labels[k].size.x, _labels[k].size.y) * 0.5 + 12.0
+					if absf(loff) < lneed and lt > 0.08 and lt < 0.92:
+						var lpush := -signf(loff) if absf(loff) > 0.5 else 1.0
+						bow += across * lpush * (lneed - absf(loff)) * 2.0
+		var out := PackedVector2Array()
+		var steps := maxi(6, int(len / 9.0))
+		for k in steps + 1:
+			var t2 := float(k) / float(steps)
+			out.append(a.lerp(mid + bow, t2).lerp((mid + bow).lerp(b, t2), t2))
+		return out
 
 	## Amber is the next thing to do, training or not; other training is steel.
 	func _accent(i: int) -> Color:
@@ -464,10 +564,12 @@ class OpMap:
 			box.position.y = p.y + maxf(clear, rad * 0.82 + 10.0 + star_h)
 		if right:
 			box.position = Vector2(p.x + rad + 12.0, p.y - bh * 0.5)
-		var fr := _frame().grow(-6.0)
+		if LEFT.has(id):
+			box.position = Vector2(p.x - rad - 12.0 - box.size.x, p.y - bh * 0.5)
+		var fr := _frame().grow(-8.0)
 		box.position.x = clampf(box.position.x, fr.position.x, fr.end.x - box.size.x)
 		box.position.y = clampf(box.position.y, fr.position.y, fr.end.y - box.size.y)
-		var plate_a := 0.86 if i == selected else (0.72 if st > 0 else 0.48)
+		var plate_a := 0.88 if i == selected else (0.78 if st > 0 else 0.8)
 		var plate_edge := Color(col, 0.6) if i == selected else (Color(1, 1, 1, 0.16) if st > 0 else Color(0, 0, 0, 0))
 		draw_style_box(MenuKit.soft(Color(0.03, 0.04, 0.045, plate_a), plate_edge, 2), box)
 		var ty := box.position.y + ls + 2.0
@@ -477,10 +579,12 @@ class OpMap:
 			draw_string(lf, Vector2(box.position.x + (box.size.x - tw) * 0.5, ty + ls + 1.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, UiKit.AMBER)
 		if st == 2:
 			# On a small dark pill, so they read over road and grass alike.
-			var sy := p.y + rad * 0.82 + 14.0
-			draw_style_box(MenuKit.soft(Color(0.03, 0.04, 0.045, 0.78), Color(0, 0, 0, 0), 3, 0), Rect2(Vector2(p.x - 30.0, sy - 9.0), Vector2(60.0, 18.0)))
+			var sy := p.y + rad * 0.82 + 17.0
+			var badge := Rect2(Vector2(p.x - 32.0, sy - 10.0), Vector2(64.0, 20.0))
+			draw_style_box(MenuKit.soft(Color(0.03, 0.04, 0.045, 0.82), Color(0, 0, 0, 0), 3, 0), badge)
 			for k in 3:
-				MenuKit.star(self, Vector2(p.x - 18.0 + 18.0 * k, sy), 6.5, OFF_WHITE if k < stars[i] else Color(0.55, 0.6, 0.63), k < stars[i])
+				MenuKit.star(self, Vector2(p.x - 19.0 + 19.0 * k, sy), 6.0, OFF_WHITE if k < stars[i] else Color(0.55, 0.6, 0.63), k < stars[i])
+			_badges.append(badge)
 		if i == selected and i != next:
 			draw_arc(p, rad * 1.3, 0.0, TAU, 40, Color(1, 1, 1, 0.85), 1.6, true)
 		return box
@@ -503,9 +607,30 @@ class OpMap:
 				if spot(i).distance_to(mid) < rad + 14.0 or (i < _labels.size() and _labels[i].grow(7.0).has_point(mid)):
 					hidden = true
 					break
+			for bd in _badges:
+				if bd.grow(8.0).has_point(mid):
+					hidden = true
+			# (And off its own name at either end.)
+			if mid.distance_to(a) < 74.0 or mid.distance_to(b) < 74.0:
+				hidden = true
 			if not hidden:
 				draw_line(q0, q1, Color(col, 0.8), 1.6, true)
-		MilSym.phase_line(self, a, b, name, col, false)
+		# Its name at each end, unless a mark's name already stands there.
+		var lf := UiKit.caps()
+		var label := "PL " + name
+		var lw := lf.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		var ends := 0
+		for e in 2:
+			var q: Vector2 = [a, b][e]
+			var at := Vector2(q.x + 10.0 if e == 0 else q.x - lw - 10.0, q.y + 4.0)
+			var plate := Rect2(at - Vector2(5, 12), Vector2(lw + 10, 16)).grow(5.0)
+			var free := true
+			for lb in _labels:
+				if lb.intersects(plate):
+					free = false
+			if free:
+				ends |= 1 << e
+		MilSym.phase_line(self, a, b, name, col, false, ends)
 
 	## A polyline through the points with its corners rounded.
 	static func _smooth(p: PackedVector2Array) -> PackedVector2Array:

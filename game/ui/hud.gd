@@ -2072,8 +2072,8 @@ func _show_pause() -> void:
 	quit.pressed.connect(func() -> void: battle.quit_to_menu())
 	# The settings, then apart from them the two ways out.
 	var rows: Array[Control] = [sound, music]
-	v.add_child(MenuKit.ruled(rows))
-	v.add_child(_vgap(18))
+	v.add_child(MenuKit.ruled(rows, false))
+	v.add_child(_vgap(20))
 	var ways: Array[Control] = [again, quit]
 	v.add_child(MenuKit.ruled(ways))
 
@@ -2109,7 +2109,7 @@ func show_end(won: bool) -> void:
 	var fade_out := _area.create_tween()
 	fade_out.tween_property(_area, "modulate:a", 0.0, 0.6)
 	fade_out.tween_callback(func() -> void: _area.visible = false)
-	var o := _modal(0.84, 0.5, 0.9)
+	var o := _modal(0.84, 0.68, 1.4)
 	var wide := 660.0
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 0)
@@ -2139,7 +2139,6 @@ func show_end(won: bool) -> void:
 	var best: Dictionary = rep.get("best_before", {})
 	# Time leads: it is the measure of a win.
 	var time_cell := _end_cell("Time", Campaign.clock(secs), 46, UiKit.INK, 200)
-	time_cell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	if campaign and won:
 		var stars := Control.new()
 		stars.custom_minimum_size = Vector2(0, 40)
@@ -2150,26 +2149,27 @@ func show_end(won: bool) -> void:
 				MenuKit.star(stars, Vector2(stars.size.x * 0.5 + (k - 1) * 36.0, 18.0), 13.0,
 					Color(0.93, 0.91, 0.84) if k < earned else Color(0.55, 0.6, 0.62), k < earned))
 		time_cell.add_child(stars)
-		var tnote := "Par %s" % Campaign.clock(int(rep.get("par", 0)))
+		var tnote := "PAR %s" % Campaign.clock(int(rep.get("par", 0)))
 		if bool(recs.get("new_time", false)):
-			tnote = "New best  ·  was %s" % Campaign.clock(int(best.get("time", 0)))
+			tnote = "NEW BEST  ·  WAS %s" % Campaign.clock(int(best.get("time", 0)))
 		elif not best.is_empty():
-			tnote = "Best %s  ·  par %s" % [Campaign.clock(int(best["time"])), Campaign.clock(int(rep.get("par", 0)))]
+			tnote = "BEST %s  ·  PAR %s" % [Campaign.clock(int(best["time"])), Campaign.clock(int(rep.get("par", 0)))]
 		var tn := UiKit.label(tnote, 15, UiKit.INK if bool(recs.get("new_time", false)) else UiKit.DIM)
+		tn.add_theme_font_override("font", UiKit.num())
 		tn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		time_cell.add_child(tn)
 	top.add_child(time_cell)
 	top.add_child(_divider(70))
 	if campaign and won:
 		var score_cell := _end_cell("Score", UiKit.money(int(rep.get("score", 0))), 46, UiKit.INK, 200)
-		score_cell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var snote := ""
 		if bool(recs.get("new_score", false)):
-			snote = "New best  ·  was %s" % UiKit.money(int(best.get("score", 0)))
+			snote = "NEW BEST  ·  WAS %s" % UiKit.money(int(best.get("score", 0)))
 		elif not best.is_empty():
-			snote = "Best %s" % UiKit.money(int(best["score"]))
+			snote = "BEST %s" % UiKit.money(int(best["score"]))
 		if snote != "":
 			var sn := UiKit.label(snote, 15, UiKit.INK if bool(recs.get("new_score", false)) else UiKit.DIM)
+			sn.add_theme_font_override("font", UiKit.num())
 			sn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			score_cell.add_child(sn)
 		top.add_child(score_cell)
@@ -2180,7 +2180,6 @@ func show_end(won: bool) -> void:
 		rn.add_theme_font_override("font", UiKit.num())
 		rn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		result_cell.add_child(rn)
-		result_cell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		top.add_child(result_cell)
 	sv.add_child(_rule(0.12))
 	var low := HBoxContainer.new()

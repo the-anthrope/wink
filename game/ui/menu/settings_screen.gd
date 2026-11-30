@@ -12,7 +12,7 @@ func build() -> void:
 	var c := menu.compact()
 	var v := menu.frame(self)
 	menu.header(v, "Settings")
-	v.add_child(MenuKit.gap(14 if c else 30))
+	v.add_child(MenuKit.gap(24 if c else 34))
 	var cols := HBoxContainer.new()
 	# Both columns stand on the screen's left margin, under BACK.
 	cols.add_theme_constant_override("separation", 72)

@@ -75,7 +75,7 @@ static func _mark(ci: CanvasItem, c: Vector2, half: Vector2, kind: int, lw: floa
 			var pts := PackedVector2Array()
 			var n := 4
 			for k in n * 2 + 1:
-				var x := -half.x * 0.8 + half.x * 1.6 * float(k) / float(n * 2)
+				var x := -half.x * 0.66 + half.x * 1.32 * float(k) / float(n * 2)
 				var up := -half.y * 0.3 if k % 4 == 1 or k % 4 == 2 else half.y * 0.15
 				pts.append(c + Vector2(x, up))
 			ci.draw_polyline(pts, INK, lw, true)
@@ -100,7 +100,7 @@ static func objective(ci: CanvasItem, c: Vector2, rad: Vector2, name: String, co
 	var pts := PackedVector2Array()
 	for k in 37:
 		var a := TAU * float(k) / 36.0
-		var wob := 1.0 + 0.08 * sin(a * 3.0 + seed_value) + 0.05 * sin(a * 5.0 + seed_value * 1.7)
+		var wob := 1.0 + 0.025 * sin(a * 2.0 + seed_value) + 0.015 * sin(a * 3.0 + seed_value * 1.7)
 		pts.append(c + Vector2(cos(a) * rad.x, sin(a) * rad.y) * wob)
 	if filled:
 		ci.draw_colored_polygon(pts, Color(col, 0.16))
@@ -181,18 +181,20 @@ static func route(ci: CanvasItem, pts: PackedVector2Array, col: Color, width: fl
 
 
 ## A phase line: a line across the ground with its name at both ends.
-static func phase_line(ci: CanvasItem, a: Vector2, b: Vector2, name: String, col: Color, line: bool = true) -> void:
+static func phase_line(ci: CanvasItem, a: Vector2, b: Vector2, name: String, col: Color, line: bool = true, ends: int = 3) -> void:
 	if line:
 		MenuKit.dashed(ci, a, b, Color(col, 0.85), 1.6, 10.0)
 	var f := UiKit.caps()
 	var label := "PL " + name
 	for k in 2:
+		if ends & (1 << k) == 0:
+			continue
 		var p: Vector2 = [a, b][k]
 		var w := f.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 		# The names sit just inside the line's ends.
 		# (The far end's name goes under the line, clear of marks named over it.)
-		var at := Vector2(p.x + 8.0 if k == 0 else p.x - w - 8.0, p.y - 7.0 if k == 0 else p.y + 19.0)
-		ci.draw_style_box(MenuKit.soft(Color(0.04, 0.05, 0.05, 0.72), Color(0, 0, 0, 0), 2, 0), Rect2(at - Vector2(4, 12), Vector2(w + 8, 16)))
+		var at := Vector2(p.x + 10.0 if k == 0 else p.x - w - 10.0, p.y + 4.0)
+		ci.draw_style_box(MenuKit.soft(Color(0.04, 0.05, 0.05, 0.9), Color(0, 0, 0, 0), 2, 0), Rect2(at - Vector2(5, 12), Vector2(w + 10, 16)))
 		ci.draw_string(f, at, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
 
 

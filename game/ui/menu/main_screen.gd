@@ -53,10 +53,10 @@ func build() -> void:
 	stroke.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	stroke.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tag.add_child(stroke)
-	var line := UiKit.label("Inspired by The Art of War  ~  Sun Tzu", 18, Color(UiKit.INK, 0.9))
-	UiKit.lift(line, 0.55)
+	var line := UiKit.label("Inspired by The Art of War  ~  Sun Tzu", 18, Color(0.86, 0.87, 0.84))
+	UiKit.lift(line, 0.8)
 	tag.add_child(line)
-	v.add_child(MenuKit.gap(22 if c else 30))
+	v.add_child(MenuKit.gap(40 if c else 30))
 
 	# The way in.
 	var list := VBoxContainer.new()
@@ -80,8 +80,8 @@ func build() -> void:
 			brief.small = true
 			brief.bare = true
 			var pad := MarginContainer.new()
-			pad.add_theme_constant_override("margin_top", -6)
-			pad.add_theme_constant_override("margin_bottom", -2)
+			pad.add_theme_constant_override("margin_top", 2)
+			pad.add_theme_constant_override("margin_bottom", 2)
 			pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			pad.add_child(brief)
 			list.add_child(pad)
@@ -96,7 +96,15 @@ func build() -> void:
 	_add(list, "CAMPAIGN", _campaign_line(), func() -> void: menu.open("campaign"))
 	_add(list, "SKIRMISH", "%s  ·  1 v 1" % GameMenu.MAP_NAME, func() -> void: menu.open("skirmish"))
 	if not MenuKit.touch_ui(menu):
-		list.add_child(MenuKit.gap(14))
+		# Apart from the ways to play, under a short rule.
+		list.add_child(MenuKit.gap(16))
+		var before_quit := ColorRect.new()
+		before_quit.color = Color(0.94, 0.925, 0.89, 0.2)
+		before_quit.custom_minimum_size = Vector2(140, 1)
+		before_quit.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		before_quit.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		list.add_child(before_quit)
+		list.add_child(MenuKit.gap(4))
 		_add(list, "QUIT", "", func() -> void: menu.quit_requested.emit(), true)
 	_set_hot(0)
 
@@ -169,8 +177,8 @@ func _build_corner_marks(c: bool, p: Vector4) -> void:
 	low.offset_top = -120.0 - p.w
 	low.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(low)
-	var ver := UiKit.label("v%s" % String(ProjectSettings.get_setting("application/config/version", "")), 14, Color(0.72, 0.71, 0.68))
-	UiKit.lift(ver, 0.3)
+	var ver := UiKit.label("v%s" % String(ProjectSettings.get_setting("application/config/version", "")), 14, Color(0.76, 0.765, 0.72))
+	UiKit.lift(ver, 0.6)
 	ver.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	ver.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	ver.grow_vertical = Control.GROW_DIRECTION_BEGIN

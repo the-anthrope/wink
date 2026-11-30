@@ -159,13 +159,13 @@ static func group(rows: Array[Control]) -> PanelContainer:
 
 ## Rows on ruled lines and no plate: a hairline over each row and under
 ## the last, for consoles of settings and records over the battlefield.
-static func ruled(rows: Array[Control]) -> VBoxContainer:
+static func ruled(rows: Array[Control], closed: bool = true) -> VBoxContainer:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 0)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for i in rows.size() + 1:
+	for i in rows.size() + (1 if closed else 0):
 		var d := ColorRect.new()
-		d.color = Color(1, 1, 1, 0.12)
+		d.color = Color(1, 1, 1, 0.15)
 		d.custom_minimum_size = Vector2(0, 1)
 		d.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		v.add_child(d)
@@ -697,11 +697,11 @@ class CogButton:
 		draw_style_box(MenuKit.soft(fill, edge, 3), r)
 		# A ring with eight short teeth, drawn as strokes.
 		var c := size * 0.5
-		draw_arc(c, 8.5, 0.0, TAU, 40, col, 2.2, true)
-		draw_arc(c, 3.2, 0.0, TAU, 20, col, 2.0, true)
+		draw_arc(c, 8.5, 0.0, TAU, 40, col, 1.8, true)
+		draw_arc(c, 3.4, 0.0, TAU, 20, col, 1.6, true)
 		for k in 8:
 			var d := Vector2.from_angle(TAU * float(k) / 8.0)
-			draw_line(c + d * 9.5, c + d * 13.0, col, 3.2, true)
+			draw_line(c + d * 9.4, c + d * 12.6, col, 2.6, true)
 
 
 ## The one strong action on a screen: solid amber with dark text, a fine
@@ -913,11 +913,11 @@ class SettingRow:
 			var k := ease(clampf(_k, 0.0, 1.0), -2.0)
 			var th := minf(52.0, size.y - 8.0)
 			var tr := Rect2(Vector2(size.x - 4 - 132, (size.y - th) * 0.5), Vector2(132, th))
-			draw_style_box(MenuKit.soft(Color(0.055, 0.063, 0.07, 0.9), Color(0.22, 0.24, 0.255), 3), tr)
+			draw_style_box(MenuKit.soft(Color(0.04, 0.047, 0.053, 0.9), Color(0, 0, 0, 0), 3, 0), tr)
 			var half := (tr.size.x - 6.0) * 0.5
 			var key := Rect2(Vector2(tr.position.x + 3.0 + half * k, tr.position.y + 3.0), Vector2(half, tr.size.y - 6.0))
-			draw_style_box(MenuKit.soft(Color(0.2, 0.225, 0.24), Color(0, 0, 0, 0), 2, 0), key)
-			draw_rect(Rect2(Vector2(key.position.x + 8.0, key.end.y - 4.0), Vector2(key.size.x - 16.0, 2.0)), MenuKit.PICK_ON)
+			draw_style_box(MenuKit.soft(Color(0.17, 0.19, 0.205), Color(0, 0, 0, 0), 2, 0), key)
+			draw_rect(Rect2(Vector2(key.position.x + 10.0, key.end.y - 8.0), Vector2(key.size.x - 20.0, 2.0)), MenuKit.PICK_ON)
 			var cf := UiKit.caps()
 			for part in 2:
 				var word := "OFF" if part == 0 else "ON"
