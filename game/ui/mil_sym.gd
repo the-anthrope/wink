@@ -23,7 +23,7 @@ enum { INF, ARMOUR, MECH, ANTI_ARMOUR, ARTILLERY, RECON, HQ, SUPPLY, FORT, NONE 
 static func unit(ci: CanvasItem, c: Vector2, s: float, hostile: bool, kind: int, installation: bool = false, staff: bool = true) -> void:
 	# A headquarters is drawn a size up: it is the one that matters most.
 	if kind == HQ:
-		s *= 1.22
+		s *= 1.34
 	var lw := maxf(1.4, s * 0.075)
 	if hostile:
 		var d := s * 0.62

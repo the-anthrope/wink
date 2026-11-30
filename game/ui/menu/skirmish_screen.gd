@@ -19,6 +19,7 @@ static var _map_starts: Array[Vector2] = []
 static var _map_posts: Array[Vector3] = []   ## x, y, tier (the crossings' garrisons are left out).
 static var _map_cross: Array[Vector4] = []   ## A bridge or ford: x, y, the river's way there (x, y).
 static var _map_ford: Array[bool] = []       ## ...whether it is a ford.
+var _placed: Array[Vector2] = []             ## Where the map's marks stand, as last drawn.
 
 
 func build() -> void:
@@ -49,7 +50,7 @@ func build() -> void:
 	# The map as big as the screen allows beside the key and the rail.
 	var rail := 430.0 if c else 460.0
 	var side := clampf(menu.inner().y - (150.0 if c else 190.0), 280.0, 640.0)
-	side = minf(side, menu.inner().x - rail - (36.0 if c else 56.0) - (24.0 if c else 32.0) - 250.0)
+	side = minf(side, menu.inner().x - rail - (36.0 if c else 56.0) - (24.0 if c else 32.0) - (250.0 if c else 226.0))
 	row.add_child(_map_view(side))
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 0)
@@ -154,8 +155,16 @@ func _map_view(side: float) -> Control:
 		for c in _map_cross.size():
 			var q := _map_cross[c]
 			_symbol(over, "ford" if _map_ford[c] else "crossing", Vector2(q.x, q.y) * k, CROSS, Vector2(q.z, q.w))
+		_placed.clear()
+		for c in _map_cross.size():
+			_placed.append(Vector2(_map_cross[c].x, _map_cross[c].y) * k)
 		for p: Vector3 in _map_posts:
-			_symbol(over, _kind(int(p.z)), Vector2(p.x, p.y) * k, FOE)
+			var at := Vector2(p.x, p.y) * k
+			for q: Vector2 in _placed:
+				if at.distance_to(q) < 26.0:
+					at = q + ((at - q).normalized() if at.distance_to(q) > 0.5 else Vector2.UP) * 26.0
+			_symbol(over, _kind(int(p.z)), at, FOE)
+			_placed.append(at)
 		if _map_starts.size() >= 2:
 			_hq(over, _map_starts[0] * k, Parties.LIST[menu.party()]["team"], "YOUR HQ", false)
 			_hq(over, _map_starts[1] * k, FOE, "ENEMY HQ", true))
@@ -251,11 +260,27 @@ func _hq(ci: Control, q: Vector2, col: Color, label: String, hostile: bool = tru
 	var f := UiKit.caps()
 	var w := f.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	var bw := w + 14.0
-	var x := q.x + 24.0
-	if x + bw > ci.size.x - 10.0:
-		x = q.x - 24.0 - bw
 	var y := clampf(q.y - 11.0, 10.0, ci.size.y - 32.0)
-	var box := Rect2(Vector2(x, y), Vector2(bw, 22))
+	# Right of the symbol, or left of it: whichever has no other mark on it.
+	var right_box := Rect2(Vector2(q.x + 26.0, y), Vector2(bw, 22))
+	var left_box := Rect2(Vector2(q.x - 26.0 - bw, y), Vector2(bw, 22))
+	# Inside the frame comes first; then clear of other marks; failing both,
+	# under the symbol.
+	var right_out := right_box.end.x > ci.size.x - 10.0
+	var left_out := left_box.position.x < 10.0
+	var right_near := false
+	var left_near := false
+	for other: Vector2 in _placed:
+		if right_box.grow(16.0).has_point(other):
+			right_near = true
+		if left_box.grow(16.0).has_point(other):
+			left_near = true
+	var box := right_box
+	if right_out or (right_near and not left_out and not left_near):
+		box = left_box
+	if (box == right_box and right_out) or (box == left_box and left_out):
+		box = Rect2(Vector2(clampf(q.x - bw * 0.5, 10.0, ci.size.x - bw - 10.0), clampf(q.y + 26.0, 10.0, ci.size.y - 32.0)), Vector2(bw, 22))
+	var x := box.position.x
 	ci.draw_style_box(MenuKit.soft(Color(0.02, 0.025, 0.03, 0.88), Color(col.lightened(0.2), 0.8), 3), box)
 	ci.draw_string(f, Vector2(x + 7.0, box.get_center().y + 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UiKit.INK)
 	_symbol(ci, "hq" if hostile else "you", q, col.lightened(0.1))

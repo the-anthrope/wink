@@ -88,7 +88,7 @@ func build() -> void:
 			brief.pressed.connect(func() -> void: menu.open("campaign", ["briefing", saved_id]))
 			var after := ColorRect.new()
 			after.color = Color(0.94, 0.925, 0.89, 0.24)
-			after.custom_minimum_size = Vector2(320, 1)
+			after.custom_minimum_size = Vector2(240, 1)
 			after.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 			after.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			list.add_child(after)
@@ -100,7 +100,7 @@ func build() -> void:
 		list.add_child(MenuKit.gap(16))
 		var before_quit := ColorRect.new()
 		before_quit.color = Color(0.94, 0.925, 0.89, 0.2)
-		before_quit.custom_minimum_size = Vector2(140, 1)
+		before_quit.custom_minimum_size = Vector2(240, 1)
 		before_quit.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		before_quit.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		list.add_child(before_quit)

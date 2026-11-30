@@ -46,6 +46,50 @@ void fragment() {
 }
 "
 
+## The game's own picture of a battlefield from above, finished as a
+## survey: its fine detail softened and greyed a little (so repeated trees
+## and rocks stop reading as a tiled texture), rock held back and open
+## ground lifted, and the lines that matter drawn crisp over it from the
+## same masks as the drawn survey: road, water's edge, the foot of the
+## rock, contours.
+const PHOTO_SHADER := "shader_type canvas_item;
+uniform sampler2D photo : filter_linear_mipmap;
+uniform sampler2D ground : filter_linear;
+uniform sampler2D mask : filter_linear;
+float cut(float v, float t) { float w = max(fwidth(v), 1e-4) * 0.8; return smoothstep(t - w, t + w, v); }
+void fragment() {
+	vec4 m = texture(mask, UV);
+	vec4 g = texture(ground, UV);
+	vec2 t = 1.6 / vec2(textureSize(photo, 0));
+	vec3 p = (texture(photo, UV).rgb * 2.0 + texture(photo, UV + vec2(t.x, 0.0)).rgb + texture(photo, UV - vec2(t.x, 0.0)).rgb
+		+ texture(photo, UV + vec2(0.0, t.y)).rgb + texture(photo, UV - vec2(0.0, t.y)).rgb
+		+ texture(photo, UV + t).rgb + texture(photo, UV - t).rgb) / 8.0;
+	float l = dot(p, vec3(0.299, 0.587, 0.114));
+	p = mix(vec3(l), p, 0.74);
+	p = mix(vec3(0.33, 0.36, 0.34), p, 0.82);
+	float rock = smoothstep(0.3, 0.7, g.a);
+	p = mix(p, vec3(l * 0.5 + 0.07, l * 0.5 + 0.085, l * 0.5 + 0.085), rock * 0.72);
+	p *= 1.0 + (1.0 - rock) * 0.1;
+	float wood = cut(m.g, 0.5) * (1.0 - rock);
+	p = mix(p, vec3(0.13, 0.19, 0.13), wood * 0.38);
+	float h = m.a * 4.0;
+	float f = abs(fract(h + 0.5) - 0.5) / max(fwidth(h), 1e-4);
+	float contour = (1.0 - clamp(f - 0.4, 0.0, 1.0)) * step(0.06, m.a);
+	p = mix(p, vec3(0.62, 0.66, 0.62), contour * 0.16);
+	float road = cut(m.b, 0.5);
+	float core = cut(m.b, 0.72);
+	p = mix(p, vec3(0.3, 0.29, 0.26), road * 0.5);
+	p = mix(p, vec3(0.86, 0.84, 0.76), core * 0.78);
+	float rim = 1.0 - smoothstep(0.0, max(fwidth(g.a), 1e-4) * 1.6, abs(g.a - 0.5));
+	p = mix(p, vec3(0.74, 0.77, 0.72), rim * 0.5);
+	float water = cut(m.r, 0.5);
+	p = mix(p, vec3(0.15, 0.31, 0.43), water * 0.7);
+	float bank = 1.0 - smoothstep(0.0, max(fwidth(m.r), 1e-4) * 1.8, abs(m.r - 0.5));
+	p = mix(p, vec3(0.62, 0.82, 0.95), bank * 0.75);
+	COLOR = vec4(p, 1.0);
+}
+"
+
 static var _made: Dictionary = {}   ## key -> {"mat", "tex", "cells"}
 
 
@@ -54,9 +98,30 @@ static var _made: Dictionary = {}   ## key -> {"mat", "tex", "cells"}
 ## "mat": null, "cells"}; the drawn survey when there is no picture.
 static func rendered(map_key: String, md: MapData, near_side: bool = true, rim: float = 0.7) -> Dictionary:
 	var path := "res://assets/maps/%s.jpg" % map_key
-	if ResourceLoader.exists(path):
-		return {"tex": load(path), "mat": null, "cells": Vector2(md.w, md.h)}
-	return make(map_key, md, near_side, rim)
+	if not ResourceLoader.exists(path):
+		return make(map_key, md, near_side, rim)
+	var key := map_key + "|photo"
+	if not _made.has(key):
+		# The picture, finished as a survey with the drawn survey's own masks.
+		var base := make(map_key, md, near_side, rim)
+		var drawn: ShaderMaterial = base["mat"]
+		var sh := Shader.new()
+		sh.code = PHOTO_SHADER
+		var mat := ShaderMaterial.new()
+		mat.shader = sh
+		mat.set_shader_parameter("photo", load(path))
+		mat.set_shader_parameter("ground", drawn.get_shader_parameter("ground"))
+		mat.set_shader_parameter("mask", drawn.get_shader_parameter("mask"))
+		_made[key] = {"tex": load(path), "mat": mat, "cells": Vector2(md.w, md.h)}
+	return _made[key]
+
+
+## The size a map of `md`'s shape takes inside a square `side` across: its
+## own proportions, the longer way filling the square. (A valley twice as
+## long as it is wide is shown so, not pulled out to a square.)
+static func shape(md: MapData, side: float) -> Vector2:
+	var longest := float(maxi(md.w, md.h))
+	return Vector2(floorf(side * float(md.w) / longest), floorf(side * float(md.h) / longest))
 
 
 ## The map for `key`, made from `md` the first time: {"mat": ShaderMaterial,

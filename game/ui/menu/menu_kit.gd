@@ -7,7 +7,7 @@ extends RefCounted
 ## amber accent), flatter than the in-game HUD, with the title face for
 ## headings.
 
-const GLASS := Color(0.06, 0.072, 0.08, 0.3)
+const GLASS := Color(0.06, 0.072, 0.08, 0.22)
 const TICK := Color(0.55, 0.62, 0.65, 0.7)        ## Section strokes and map corners: muted steel.
 const PICK_ON := Color(0.945, 0.941, 0.898)       ## A chosen option's lettering.
 const PICK_OFF := Color(0.725, 0.737, 0.714)       ## An enabled option not chosen (not dim: it is not disabled).
@@ -614,7 +614,7 @@ class MenuItem:
 		var x := 0.0
 		var f := UiKit.bold_wide()
 		var fs := 21 if quiet else int(round(lerpf(28.0, 33.0, e)))
-		var col := Color(0.745, 0.737, 0.7).lerp(Color(0.957, 0.945, 0.918), e)
+		var col := Color(0.82, 0.815, 0.775).lerp(Color(0.957, 0.945, 0.918), e)
 		if quiet:
 			col = Color(0.72, 0.725, 0.69).lerp(Color(0.957, 0.945, 0.918), e)
 		var cap_h := fs * 0.7
@@ -686,8 +686,8 @@ class CogButton:
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
 		var col := UiKit.INK
-		var fill := Color(0.07, 0.086, 0.094, 0.72)
-		var edge := Color(0.92, 0.91, 0.88, 0.16)
+		var fill := Color(0.07, 0.086, 0.094, 0.42)
+		var edge := Color(0.92, 0.91, 0.88, 0.13)
 		if is_pressed():
 			fill = Color(0.16, 0.14, 0.09, 0.9)
 			col = UiKit.AMBER
@@ -798,7 +798,7 @@ class TextAction:
 	func _draw() -> void:
 		var f := UiKit.bold_wide()
 		var fs := 17 if small else 18
-		var c := UiKit.AMBER if is_pressed() else (Color(0.84, 0.83, 0.8) if small and not is_hovered() else col)
+		var c := UiKit.AMBER if is_pressed() else (Color(0.86, 0.85, 0.815) if small and not is_hovered() else col)
 		if small and (is_hovered() or is_pressed()):
 			draw_rect(Rect2(Vector2(-8, 4), Vector2(size.x + 8, size.y - 8)), Color(1, 1, 1, 0.05))
 		var w := f.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
@@ -913,7 +913,7 @@ class SettingRow:
 			var k := ease(clampf(_k, 0.0, 1.0), -2.0)
 			var th := minf(52.0, size.y - 8.0)
 			var tr := Rect2(Vector2(size.x - 4 - 132, (size.y - th) * 0.5), Vector2(132, th))
-			draw_style_box(MenuKit.soft(Color(0.04, 0.047, 0.053, 0.9), Color(0, 0, 0, 0), 3, 0), tr)
+			draw_style_box(MenuKit.soft(Color(0.07, 0.08, 0.09, 0.92), Color(0.19, 0.21, 0.225), 3), tr)
 			var half := (tr.size.x - 6.0) * 0.5
 			var key := Rect2(Vector2(tr.position.x + 3.0 + half * k, tr.position.y + 3.0), Vector2(half, tr.size.y - 6.0))
 			draw_style_box(MenuKit.soft(Color(0.17, 0.19, 0.205), Color(0, 0, 0, 0), 2, 0), key)

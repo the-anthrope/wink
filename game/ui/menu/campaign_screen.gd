@@ -268,14 +268,19 @@ func _survey(id: String, side: float) -> Control:
 	var md: MapData = data["map"]
 	var m := SurveyMap.rendered(String(Campaign.level(id).get("map", id)), md, false, 0.95)
 	var obj_name := String(Campaign.level(id).get("obj", "OBJ"))
-	var view := SurveyMap.view(m, Vector2(side, side), func(over: Control, k: Vector2) -> void:
+	var view := SurveyMap.view(m, SurveyMap.shape(md, side), func(over: Control, k: Vector2) -> void:
 		if md.starts.size() < 2:
 			return
 		var you := (Vector2(md.starts[0]) + Vector2(0.5, 0.5)) * k
 		var goal := (Vector2(md.starts[1]) + Vector2(0.5, 0.5)) * k
 		var frame := Rect2(Vector2.ZERO, over.size)
 		var r0 := clampf(minf(minf(goal.x, over.size.x - goal.x), minf(goal.y, over.size.y - goal.y)) - 4.0, 9.0, 15.0)
-		var plate := MilSym.objective_plate(goal, Vector2(r0, r0 * 0.8), obj_name, frame)
+		# A name too wide for a narrow map is shortened to OBJ: the dossier's
+		# heading already says which it is.
+		var label := obj_name
+		if MilSym.objective_plate(goal, Vector2(r0, r0 * 0.8), label, frame).size.x > over.size.x - 12.0:
+			label = "OBJ"
+		var plate := MilSym.objective_plate(goal, Vector2(r0, r0 * 0.8), label, frame)
 		var mid := (you + goal) * 0.5 + Vector2(-(goal - you).y, (goal - you).x).normalized() * (you.distance_to(goal) * 0.12)
 		var way := PackedVector2Array()
 		for q in 21:
@@ -284,7 +289,7 @@ func _survey(id: String, side: float) -> Control:
 			if pt.distance_to(you) > 13.0 and pt.distance_to(goal) > r0 + 9.0 and not plate.grow(7.0).has_point(pt):
 				way.append(pt)
 		MilSym.route(over, way, Color(0.62, 0.8, 0.94), 2.0)
-		MilSym.objective(over, goal, Vector2(r0, r0 * 0.8), obj_name, MenuKit.PICK_ON, float(id.hash() % 7), false, frame)
+		MilSym.objective(over, goal, Vector2(r0, r0 * 0.8), label, MenuKit.PICK_ON, float(id.hash() % 7), false, frame)
 		MilSym.unit(over, you, 11.0, false, MilSym.HQ, false, false))
 	view.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	return view

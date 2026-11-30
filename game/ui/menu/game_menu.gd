@@ -591,18 +591,15 @@ func confirm(title: String, lines: PackedStringArray, ok: String, on_ok: Callabl
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
 	v.add_child(row)
-	var cancel := MenuKit.FlatButton.new("CANCEL", 200, 60)
+	var cancel := MenuKit.FlatButton.new("CANCEL", 300, 60)
 	cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cancel.size_flags_stretch_ratio = 5.0
 	cancel.fill = Color(0.15, 0.165, 0.18, 0.98)
 	cancel.edge = Color(0, 0, 0, 0)
 	cancel.pressed.connect(func() -> void:
 		click()
 		close_modal())
 	row.add_child(cancel)
-	var yes := MenuKit.FlatButton.new(ok, 260, 60)
-	yes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	yes.size_flags_stretch_ratio = 4.0
+	var yes := MenuKit.FlatButton.new(ok, 236, 60)
 	yes.fill = Color(0.13, 0.085, 0.085, 0.98)
 	yes.edge = Color(0.796, 0.412, 0.357, 0.7)
 	yes.text_col = MenuKit.CORAL.lightened(0.25)
