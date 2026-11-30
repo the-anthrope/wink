@@ -1010,6 +1010,18 @@ func select_class(cls: int) -> void:
 	select_units(some)
 
 
+## Every unit standing around with no orders, at once.
+func select_idle() -> void:
+	var idle: PackedInt32Array = []
+	for i in world.u_top:
+		if world.u_hp[i] > 0 and world.u_side[i] == side and world.u_order[i] == World.O_IDLE and world.u_target[i] == -1:
+			idle.append(i)
+	if idle.is_empty():
+		hud.toast("No idle units", UiKit.DIM)
+	select_units(idle)
+	note_ui("picked_idle")
+
+
 ## Jumps to the next unit standing around with no orders.
 func next_idle() -> void:
 	for k in World.MAX_UNITS:
@@ -1035,6 +1047,10 @@ func jump_base() -> void:
 		if world.b_hp[b] > 0 and world.b_side[b] == side and world.b_type[b] == Tables.B_HQ:
 			rig.jump_to(view.bld_centre(b))
 			return
+	# No High Command (a strike with no base): where the side set out from.
+	if side < world.map.starts.size():
+		var st: Vector2i = world.map.starts[side]
+		rig.jump_to(view.cell_pos(st.x, st.y))
 
 
 ## Arm a one-off attack-move: the next tap or click on the ground sends the

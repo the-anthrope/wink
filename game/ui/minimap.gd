@@ -174,7 +174,10 @@ func _draw_marks() -> void:
 	for i in wd.u_top:
 		if wd.u_hp[i] <= 0 or not battle.view.unit_visible(i):
 			continue
-		var col: Color = (Parties.LIST[wd.s_party[wd.u_side[i]]]["team"] as Color).lightened(0.25)
+		# Deep and saturated, not pale: a soldier is one pixel, and has to
+		# stand out from the ground and from the pale blocks of buildings.
+		var team: Color = Parties.LIST[wd.s_party[wd.u_side[i]]]["team"]
+		var col := Color.from_hsv(team.h, minf(1.0, team.s * 1.25 + 0.3), clampf(team.v * 1.05, 0.0, 1.0))
 		var p := (o + Vector2(wd.u_x[i] + 0.5, wd.u_y[i] + 0.5) * s).floor()
 		if wd.uc_kind[wd.u_cls[i]] == Tables.KIND_INF:
 			_marks.draw_rect(Rect2(p, Vector2(1, 1)), col)

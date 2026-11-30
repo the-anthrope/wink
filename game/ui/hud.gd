@@ -9,6 +9,7 @@ const TAB_INF := 1
 const TAB_VEH := 2
 const TAB_RES := 3
 const TAB_SEL := 4
+const MAP_SIDE := 220.0   ## The minimap's side; the strip over it is exactly as wide.
 const TAB_NAMES: Array[String] = ["BUILD", "INFANTRY", "ARMOUR", "RESEARCH", "SELECTED"]
 const TAB_ICONS: Array[String] = ["bld", "inf", "veh", "flask", "sel"]
 const INF: Array[int] = [Tables.U_RIFLES, Tables.U_ROCKETS, Tables.U_MARKSMEN]
@@ -228,8 +229,12 @@ var _time_div: Control
 var _intel_known: Dictionary = {}     ## What the player has been shown (keys of facts).
 var _intel_scan_t: float = 0.0
 var _pause_btn: Control
-var _pick_strip: Control              ## The ALL | INF | VEH plate.
-var _pick_divs: Array[Control] = []   ## The rule before INF, before VEH.
+var _pick_strip: Control              ## The plate over the minimap: ALL | INF | VEH, or HOME | ALL | IDLE with no vehicles.
+var _pick_divs: Array[Control] = []   ## The rule before each button of the strip after the first.
+var _pick_order: Array[CardButton] = []  ## The strip's buttons as they stand: HOME, ALL, INF, VEH, IDLE.
+var _home_btn: CardButton             ## Camera to the High Command (shown where there are no vehicles).
+var _idle_btn: CardButton             ## Select every idle unit (shown where there are no vehicles).
+var _picks_veh: int = -1              ## Whether the strip was last laid out for a side with vehicles (-1: not yet).
 var _rail: Control                    ## The I, II, III, BOX plate.
 var _rail_divs: Array[Control] = []   ## The rules after I, II and III.
 # Training: the coach, and the lean interface that grows as it teaches.
@@ -589,17 +594,23 @@ func _build_left() -> void:
 	_left.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_left.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_area.add_child(_left)
-	# Over the minimap: select ALL, every INFantry or every VEHicle.
+	# Over the minimap, exactly as wide as it and never wider: select ALL,
+	# every INFantry or every VEHicle. Where the side has no vehicles (and
+	# can have none) INF and VEH would both mean ALL, so the strip is HOME
+	# (the camera to the High Command), ALL and IDLE (every unit standing
+	# with no orders) instead. Three buttons show at a time.
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 6)
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_left.add_child(top)
 	var tstrip := _strip(false)
-	tstrip.custom_minimum_size.x = 220
+	tstrip.custom_minimum_size.x = MAP_SIDE
+	tstrip.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	tstrip.clip_contents = true
 	top.add_child(tstrip)
 	_pick_strip = tstrip
 	var tbox: BoxContainer = tstrip.get_child(0)
-	var picks: Array = [["@army", "ALL", -1], ["@inf", "INF", Tables.KIND_INF], ["@veh", "VEH", Tables.KIND_VEH]]
+	var picks: Array = [["@base", "HOME", -2], ["@army", "ALL", -1], ["@inf", "INF", Tables.KIND_INF], ["@veh", "VEH", Tables.KIND_VEH], ["@idle", "IDLE", -3]]
 	for k in picks.size():
 		var pk: Array = picks[k]
 		if k > 0:
@@ -607,12 +618,23 @@ func _build_left() -> void:
 			tbox.add_child(pd)
 			_pick_divs.append(pd)
 		var pb := _strip_button(pk[0], pk[1])
-		pb.custom_minimum_size = Vector2(72, 58)
+		# A third of the map each, less the rules between: three fill it.
+		pb.custom_minimum_size = Vector2(floorf((MAP_SIDE - 4.0) / 3.0), 58)
 		pb.accent = UiKit.GREEN
 		var kind: int = pk[2]
-		pb.pressed.connect(func() -> void: battle.select_kind(kind))
+		if kind == -2:
+			pb.pressed.connect(func() -> void:
+				battle.sfx.play("click")
+				battle.jump_base())
+			_home_btn = pb
+		elif kind == -3:
+			pb.pressed.connect(func() -> void: battle.select_idle())
+			_idle_btn = pb
+		else:
+			pb.pressed.connect(func() -> void: battle.select_kind(kind))
+			_pick_btns.append(pb)
 		tbox.add_child(pb)
-		_pick_btns.append(pb)
+		_pick_order.append(pb)
 	# The minimap, with the control groups I, II, III and the box-select
 	# toggle on a rail along its right side.
 	var row := HBoxContainer.new()
@@ -620,7 +642,7 @@ func _build_left() -> void:
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_left.add_child(row)
 	_minimap = Minimap.new()
-	_minimap.custom_minimum_size = Vector2(220, 220)
+	_minimap.custom_minimum_size = Vector2(MAP_SIDE, MAP_SIDE)
 	_minimap.setup(battle)
 	row.add_child(_minimap)
 	var rrail := _strip(true)
@@ -1588,6 +1610,9 @@ func _process(dt: float) -> void:
 	if _intel != null and _intel.visible and _time >= _intel_next:
 		_intel_next = _time + 0.7
 		_fill_intel()
+	_layout_picks()
+	if _idle_btn.visible:
+		_idle_btn.badge = battle.idle_count()
 	for g in _group_btns.size():
 		var n := battle.group_size(g)
 		_group_btns[g].badge = n
@@ -2591,13 +2616,8 @@ func _apply_lean() -> void:
 	_time_div.visible = (_pills["time"] as Control).visible
 	(_pills["funds"] as Control).visible = shown("funds") and money_matters()
 	(_pills["power"] as Control).visible = shown("power") and power_matters()
-	# A rule only between two buttons on show.
-	for k in _pick_divs.size():
-		var before := false
-		for j in k + 1:
-			before = before or _pick_btns[j].visible
-		_pick_divs[k].visible = _pick_btns[k + 1].visible and before
-	_pick_strip.visible = _pick_btns[0].visible or _pick_btns[1].visible or _pick_btns[2].visible
+	_picks_veh = -1
+	_layout_picks()
 	var groups := shown("groups")
 	_rail_divs[0].visible = groups
 	_rail_divs[1].visible = groups
@@ -2952,6 +2972,44 @@ func _coach_unit(foe: bool, tag: String) -> int:
 
 ## A control of the interface by its training key, or null when it does not
 ## apply now (a tab already open, ATTACK already armed...).
+## Whether the side has a vehicle or may train one: what decides between
+## ALL | INF | VEH and HOME | ALL | IDLE over the minimap.
+func _has_vehicles() -> bool:
+	var wd := battle.world
+	var s := battle.side
+	for cls in Tables.UNITS.size():
+		if wd.uc_kind[cls] == Tables.KIND_VEH and wd.unit_allowed(s, cls) and \
+				(wd.building_allowed(s, Tables.B_WORKS) or wd.count_buildings(s, Tables.B_WORKS, true) > 0):
+			return true
+	for i in wd.u_top:
+		if wd.u_hp[i] > 0 and wd.u_side[i] == s and wd.uc_kind[wd.u_cls[i]] == Tables.KIND_VEH:
+			return true
+	return false
+
+
+## Which buttons of the strip over the minimap show, and the rules between
+## them. Done again only when the side gains or loses its vehicles (or a
+## training level brings a button in).
+func _layout_picks() -> void:
+	var veh := 1 if _has_vehicles() else 0
+	if veh == _picks_veh:
+		return
+	_picks_veh = veh
+	var all_on := shown("sel_all")
+	_pick_btns[0].visible = all_on
+	_pick_btns[1].visible = veh == 1 and shown("sel_inf")
+	_pick_btns[2].visible = veh == 1 and shown("sel_veh")
+	_home_btn.visible = veh == 0 and shown("sel_inf")
+	_idle_btn.visible = veh == 0 and shown("sel_veh")
+	# A rule only between two buttons on show.
+	var any := false
+	for k in _pick_order.size():
+		if k > 0:
+			_pick_divs[k - 1].visible = _pick_order[k].visible and any
+		any = any or _pick_order[k].visible
+	_pick_strip.visible = any
+
+
 func _coach_ui(kind: String, arg: String) -> Control:
 	match kind:
 		"minimap":
@@ -2963,9 +3021,10 @@ func _coach_ui(kind: String, arg: String) -> Control:
 		"need_sel":
 			return _pick_btns[0] if battle.sel_units.is_empty() else null
 		"sel_inf":
-			return _pick_btns[1]
+			# With no vehicles everyone is infantry: ALL is the button.
+			return _pick_btns[1] if _pick_btns[1].visible else _pick_btns[0]
 		"sel_veh":
-			return _pick_btns[2]
+			return _pick_btns[2] if _pick_btns[2].visible else null
 		"group1":
 			return _group_btns[0]
 		"save1":
