@@ -38,7 +38,7 @@ func build() -> void:
 	head.add_theme_constant_override("separation", -12 if c else -14)
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(head)
-	v.add_child(MenuKit.gap(36 if c else 80))
+	v.add_child(MenuKit.gap(20 if c else 48))
 	var title := MenuKit.heading("War Within Us", 62 if c else 72)
 	title.add_theme_font_override("font", UiKit.wordmark())
 	UiKit.lift(title, 0.45)
@@ -73,20 +73,30 @@ func build() -> void:
 			if menu.saved_here(String(info["id"])):
 				saved_id = String(info["id"])
 		if saved_id != "":
+			# It belongs to CONTINUE: close under it, no chevron of its own, and
+			# a rule after it before the next way in.
 			var brief := MenuKit.TextAction.new("REVIEW BRIEFING", 300)
 			brief.custom_minimum_size.y = 56
 			brief.small = true
+			brief.bare = true
 			var pad := MarginContainer.new()
-			pad.add_theme_constant_override("margin_left", 28)
-			pad.add_theme_constant_override("margin_top", 2)
-			pad.add_theme_constant_override("margin_bottom", -2)
+			pad.add_theme_constant_override("margin_top", -12)
+			pad.add_theme_constant_override("margin_bottom", -6)
 			pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			pad.add_child(brief)
 			list.add_child(pad)
 			brief.pressed.connect(func() -> void: menu.open("campaign", ["briefing", saved_id]))
+			var after := ColorRect.new()
+			after.color = Color(0.92, 0.91, 0.88, 0.16)
+			after.custom_minimum_size = Vector2(260, 1)
+			after.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			after.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			list.add_child(after)
+			list.add_child(MenuKit.gap(10))
 	_add(list, "CAMPAIGN", _campaign_line(), func() -> void: menu.open("campaign"))
-	_add(list, "SKIRMISH", GameMenu.MAP_NAME, func() -> void: menu.open("skirmish"))
+	_add(list, "SKIRMISH", "%s  ·  1 v 1" % GameMenu.MAP_NAME, func() -> void: menu.open("skirmish"))
 	if not MenuKit.touch_ui(menu):
+		list.add_child(MenuKit.gap(14))
 		_add(list, "QUIT", "", func() -> void: menu.quit_requested.emit(), true)
 	_set_hot(0)
 
@@ -130,11 +140,20 @@ func _campaign_line() -> String:
 	return "%s  ·  %s" % [String(info["chapter"]), String(info["title"])]
 
 
-## Settings as a cog in the top right corner (the column on the left is
-## kept for ways to play), and the version small beside it.
+## Settings as a cog on its own matte plate in the top right corner (the
+## column on the left is kept for ways to play); the version small in the
+## bottom right, clear of it.
 func _build_corner_marks(c: bool, p: Vector4) -> void:
 	var right := (40.0 if c else 52.0) + p.z
 	var top := (16.0 if c else 24.0) + p.y
+	# A little shade in the corner, so the cog reads over sunlit ground.
+	var ink := Color(0.012, 0.016, 0.02)
+	var shade := UiKit.gradient(PackedFloat32Array([0.0, 1.0]), PackedColorArray([Color(ink, 0.5), Color(ink, 0.0)]), Vector2(1, 0), Vector2(0.25, 0.9), true)
+	shade.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	shade.offset_left = -300.0 - p.z
+	shade.offset_bottom = 170.0 + p.y
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(shade)
 	var cog := MenuKit.CogButton.new()
 	cog.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	cog.offset_left = -right - cog.custom_minimum_size.x
@@ -143,18 +162,14 @@ func _build_corner_marks(c: bool, p: Vector4) -> void:
 	cog.offset_bottom = top + cog.custom_minimum_size.y
 	cog.pressed.connect(func() -> void: menu.open("settings"))
 	add_child(cog)
-	# The version just left of the cog, on its centre line.
-	right += cog.custom_minimum_size.x + 12.0
-	var ver := UiKit.label("v%s" % String(ProjectSettings.get_setting("application/config/version", "")), 14, Color(0.722, 0.729, 0.69))
-	UiKit.lift(ver, 0.8)
-	ver.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	var ver := UiKit.label("v%s" % String(ProjectSettings.get_setting("application/config/version", "")), 14, Color(0.69, 0.71, 0.68))
+	UiKit.lift(ver, 0.9)
+	ver.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	ver.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	ver.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	ver.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	ver.offset_right = -right
-	ver.offset_left = -right
-	ver.offset_top = top
-	ver.offset_bottom = top + cog.custom_minimum_size.y
+	ver.offset_bottom = -(14.0 if c else 24.0) - p.w
 	add_child(ver)
 
 

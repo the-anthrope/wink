@@ -37,12 +37,10 @@ func build() -> void:
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	body.add_child(left)
-	left.add_child(UiKit.caption("Battlefield", 15, UiKit.DIM))
-	var title := MenuKit.heading(GameMenu.MAP_NAME, 38 if c else 46)
-	UiKit.lift(title, 0.4)
-	left.add_child(title)
-	left.add_child(UiKit.caption("River province", 16, MenuKit.ROW_SUB))
-	left.add_child(MenuKit.gap(14 if c else 22))
+	var where := UiKit.caption("%s  ·  River province" % GameMenu.MAP_NAME, 20, MenuKit.PICK_ON)
+	UiKit.lift(where, 0.4)
+	left.add_child(where)
+	left.add_child(MenuKit.gap(10 if c else 16))
 	# The ground itself, beside what is on it.
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 24 if c else 32)
@@ -50,7 +48,7 @@ func build() -> void:
 	left.add_child(row)
 	# The map as big as the screen allows beside the key and the rail.
 	var rail := 430.0 if c else 460.0
-	var side := clampf(menu.inner().y - (175.0 if c else 250.0), 280.0, 600.0)
+	var side := clampf(menu.inner().y - (118.0 if c else 190.0), 280.0, 640.0)
 	side = minf(side, menu.inner().x - rail - (36.0 if c else 56.0) - (24.0 if c else 32.0) - 250.0)
 	row.add_child(_map_view(side))
 	var col := VBoxContainer.new()
@@ -87,7 +85,7 @@ func build() -> void:
 	panel.add_child(pv)
 	pv.add_child(menu.loadout("skirmish_level", true, false))
 	pv.add_child(MenuKit.gap(16 if c else 24))
-	var go := MenuKit.ActionButton.new("PLAY", 26, 62 if c else 66)
+	var go := MenuKit.ActionButton.new("PLAY", 26, 62 if c else 72)
 	go.pressed.connect(menu.start_skirmish)
 	pv.add_child(go)
 
@@ -100,39 +98,40 @@ static func _kind(tier: int) -> String:
 func _legend(kind: String, text: String) -> HBoxContainer:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 12)
+	h.custom_minimum_size.y = 32
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var mark := Control.new()
-	mark.custom_minimum_size = Vector2(22, 24)
+	mark.custom_minimum_size = Vector2(34, 32)
 	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mark.draw.connect(func() -> void:
 		if kind == "you":
-			_symbol(mark, "you", Vector2(12, 14))
+			_symbol(mark, "you", Vector2(17, 16), FOE, Vector2.DOWN, 0.8)
 		else:
-			_symbol(mark, kind, Vector2(12, 14), CROSS if kind == "crossing" or kind == "ford" else FOE))
+			_symbol(mark, kind, Vector2(17, 16), CROSS if kind == "crossing" or kind == "ford" else FOE, Vector2.DOWN, 0.8))
 	h.add_child(mark)
-	var l := UiKit.label(text, 14, Color(0.72, 0.73, 0.7))
+	var l := UiKit.label(text, 16, Color(0.76, 0.773, 0.745))
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(l)
 	return h
 
 
 ## The map's marks, shared with its key.
-static func _symbol(ci: CanvasItem, kind: String, q: Vector2, col: Color = FOE, along: Vector2 = Vector2.RIGHT.rotated(PI * 0.5)) -> void:
+static func _symbol(ci: CanvasItem, kind: String, q: Vector2, col: Color = FOE, along: Vector2 = Vector2.RIGHT.rotated(PI * 0.5), scale: float = 1.0) -> void:
 	# The marks of a military map (APP-6): hostile positions as diamonds,
 	# crossings as bridge and ford signs.
 	match kind:
 		"hq":
-			MilSym.unit(ci, q, 18.0, true, MilSym.HQ)
+			MilSym.unit(ci, q, 18.0 * scale, true, MilSym.HQ)
 		"you":
-			MilSym.unit(ci, q, 18.0, false, MilSym.HQ)
+			MilSym.unit(ci, q, 18.0 * scale, false, MilSym.HQ)
 		"crossing":
-			MilSym.bridge(ci, q, along, 24.0, col)
+			MilSym.bridge(ci, q, along, 24.0 * scale * scale, col)
 		"ford":
-			MilSym.ford(ci, q, along, 24.0, col)
+			MilSym.ford(ci, q, along, 24.0 * scale * scale, col)
 		"fort":
-			MilSym.unit(ci, q, 16.0, true, MilSym.FORT)
+			MilSym.unit(ci, q, 16.0 * scale, true, MilSym.FORT)
 		"base":
-			MilSym.unit(ci, q, 16.0, true, MilSym.SUPPLY, true)
+			MilSym.unit(ci, q, 16.0 * scale, true, MilSym.SUPPLY, true)
 
 
 ## Black Soil from above as a survey map, on a fine grid, with both
@@ -249,9 +248,18 @@ func _hq(ci: Control, q: Vector2, col: Color, label: String, hostile: bool = tru
 	var w := f.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	var top := q.y < ci.size.y * 0.5
 	var x := clampf(q.x - w * 0.5, 8.0, ci.size.x - w - 8.0)
-	var box := Rect2(Vector2(x - 7, 8.0 if top else ci.size.y - 30.0), Vector2(w + 14, 22))
+	var box := Rect2(Vector2(x - 7, 10.0 if top else ci.size.y - 34.0), Vector2(w + 14, 22))
+	# Hard by the edge the name goes beside the symbol, not on top of it.
+	if absf(box.get_center().y - q.y) < 34.0:
+		var left_side := q.x > ci.size.x * 0.5
+		x = (q.x - w - 30.0) if left_side else (q.x + 30.0)
+		box = Rect2(Vector2(x - 7, q.y - 11.0), Vector2(w + 14, 22))
+		ci.draw_style_box(MenuKit.soft(Color(0.02, 0.025, 0.03, 0.88), Color(col.lightened(0.2), 0.8), 3), box)
+		ci.draw_string(f, Vector2(x, box.get_center().y + 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UiKit.INK)
+		_symbol(ci, "hq" if hostile else "you", q, col.lightened(0.1))
+		return
 	var from := Vector2(clampf(q.x, box.position.x + 4, box.end.x - 4), box.end.y if top else box.position.y)
 	ci.draw_line(from, q + Vector2(0, -11 if not top else 11), Color(1, 1, 1, 0.75), 1.2, true)
-	ci.draw_style_box(UiKit.flat(Color(0.02, 0.025, 0.03, 0.88), Color(col.lightened(0.2), 0.8), 3), box)
+	ci.draw_style_box(MenuKit.soft(Color(0.02, 0.025, 0.03, 0.88), Color(col.lightened(0.2), 0.8), 3), box)
 	ci.draw_string(f, Vector2(x, box.get_center().y + 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UiKit.INK)
 	_symbol(ci, "hq" if hostile else "you", q, col.lightened(0.1))

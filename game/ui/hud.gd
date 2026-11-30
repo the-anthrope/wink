@@ -1995,73 +1995,82 @@ func _show_pause() -> void:
 		return
 	battle.set_paused(true)
 	battle.sfx.play("click")
-	var o := _modal(0.72, 0.55)
-	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", UiKit.padded(UiKit.flat(Color(0.045, 0.053, 0.058, 0.98), Color(1, 1, 1, 0.1), 10, 1, 16), 30, 22, 30, 26))
-	_centre(o).add_child(p)
-	UiKit.accent(p, UiKit.AMBER, 40.0, 12.0)
+	# In the front end's manner: the heading unboxed over the darkened
+	# battle, one amber action, then ruled rows.
+	var o := _modal(0.84, 0.72)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	p.add_child(v)
-	var title := UiKit.label("PAUSED", 44, UiKit.INK)
-	title.add_theme_font_override("font", UiKit.display())
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(title)
-	var wd := battle.world
+	v.add_theme_constant_override("separation", 0)
+	v.custom_minimum_size.x = 440
+	_centre(o).add_child(v)
 	var secs := battle.elapsed_seconds()
-	var what := "%s opponent" % String(Tables.AI_LEVELS[battle.level]["name"])
+	var what := "Skirmish  ·  %s" % String(Tables.AI_LEVELS[battle.level]["name"])
 	if battle.mode == "campaign":
 		what = "%s  ·  %s" % [battle.title(), String(Tables.AI_LEVELS[battle.level]["name"])]
-	var sub := UiKit.label("%s  ·  %d:%02d" % [what, secs / 60, secs % 60], 16, UiKit.DIM)
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(sub)
-	v.add_child(_vgap(8))
-	var resume := UiKit.primary("RESUME", 22, Vector2(300, 64))
+	var eyebrow := UiKit.caption("%s  ·  %d:%02d" % [what, secs / 60, secs % 60], 15, UiKit.DIM)
+	eyebrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(eyebrow)
+	var title := UiKit.label("PAUSED", 56, UiKit.INK)
+	title.add_theme_font_override("font", UiKit.title_font())
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(title)
+	v.add_child(_vgap(16))
+	var resume := MenuKit.ActionButton.new("RESUME", 24, 66)
 	resume.pressed.connect(func() -> void:
 		_overlay.queue_free()
 		_overlay = null
 		battle.set_paused(false))
 	v.add_child(resume)
+	v.add_child(_vgap(18))
 	# Sound and music are the same settings as on the main menu, and kept.
-	var audio := HBoxContainer.new()
-	audio.add_theme_constant_override("separation", 8)
-	v.add_child(audio)
-	var sound := UiKit.button("SOUND: ON" if battle.sfx.enabled else "SOUND: OFF", 17, UiKit.PANEL_HI, Vector2(146, 56))
+	var sound := MenuKit.SettingRow.new("Sound", "", 0)
+	sound.custom_minimum_size = Vector2(440, 60)
+	sound.on = battle.sfx.enabled
 	sound.pressed.connect(func() -> void:
 		battle.sfx.enabled = not battle.sfx.enabled
 		Profile.set_setting("sound", battle.sfx.enabled)
-		sound.text = "SOUND: ON" if battle.sfx.enabled else "SOUND: OFF")
-	audio.add_child(sound)
-	var music_on := bool(Profile.get_setting("music", true))
-	var music := UiKit.button("MUSIC: ON" if music_on else "MUSIC: OFF", 17, UiKit.PANEL_HI, Vector2(146, 56))
+		sound.on = battle.sfx.enabled
+		sound.queue_redraw())
+	var music := MenuKit.SettingRow.new("Music", "", 0)
+	music.custom_minimum_size = Vector2(440, 60)
+	music.on = bool(Profile.get_setting("music", true))
 	music.pressed.connect(func() -> void:
 		var on := not bool(Profile.get_setting("music", true))
 		Profile.set_setting("music", on)
 		battle.sfx.music(on)
-		music.text = "MUSIC: ON" if on else "MUSIC: OFF")
-	audio.add_child(music)
-	var again := UiKit.button("RESTART", 18, UiKit.PANEL_HI, Vector2(300, 56))
+		music.on = on
+		music.queue_redraw())
+	var again := MenuKit.SettingRow.new("Restart", "", 1)
+	again.custom_minimum_size = Vector2(440, 60)
+	again.chevron_col = UiKit.DIM
 	again.pressed.connect(func() -> void: battle.restart())
-	v.add_child(again)
-	var quit := UiKit.secondary("SAVE AND QUIT", 18, Vector2(300, 56))
+	var quit := MenuKit.SettingRow.new("Save and quit", "", 1)
+	quit.custom_minimum_size = Vector2(440, 60)
+	quit.chevron_col = UiKit.DIM
 	quit.pressed.connect(func() -> void: battle.quit_to_menu())
-	v.add_child(quit)
+	var rows: Array[Control] = [sound, music, again, quit]
+	v.add_child(MenuKit.ruled(rows))
 
 
 func _end_cell(caption: String, value: String, fs: int, col: Color, width: float) -> VBoxContainer:
 	var cell := VBoxContainer.new()
 	cell.custom_minimum_size.x = width
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cell.add_theme_constant_override("separation", -2)
-	var cl := UiKit.label(caption.to_upper(), 15, UiKit.DIM)
+	var cl := UiKit.label(caption.to_upper(), 15, Color(0.74, 0.76, 0.74))
 	cl.add_theme_font_override("font", UiKit.label_font())
 	cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cell.add_child(cl)
 	var cv := UiKit.label(value, fs, col, true)
+	cv.add_theme_font_override("font", UiKit.num())
 	cv.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cell.add_child(cv)
 	return cell
 
 
+## The end of a battle, win or lose, on one plan: the outcome as a heading
+## over the darkened field, one card (time and score or result over the
+## same four counts) and one row of actions as wide as the card. Amber is
+## the next action only.
 func show_end(won: bool) -> void:
 	var wd := battle.world
 	var s := battle.side
@@ -2073,122 +2082,103 @@ func show_end(won: bool) -> void:
 	var fade_out := _area.create_tween()
 	fade_out.tween_property(_area, "modulate:a", 0.0, 0.6)
 	fade_out.tween_callback(func() -> void: _area.visible = false)
-	var o := _modal(0.76, 0.22, 0.9)
+	var o := _modal(0.84, 0.5, 0.9)
+	var wide := 660.0
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 0)
+	v.custom_minimum_size.x = wide
 	_centre(o).add_child(v)
-	var tone := UiKit.AMBER if won else UiKit.RED
 	var kick_text := "Operation complete" if won else "Operation failed"
 	if campaign:
 		kick_text = "%s  ·  %s" % [battle.title(), "complete" if won else "failed"]
-	var kicker := UiKit.caption(kick_text, 16, tone)
+	var kicker := UiKit.caption(kick_text, 16, Color(0.8, 0.81, 0.78) if won else MenuKit.CORAL)
 	kicker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(kicker)
-	var title := UiKit.label("VICTORY" if won else "DEFEAT", 82, tone)
+	var title := UiKit.label("VICTORY" if won else "DEFEAT", 68, UiKit.INK)
 	title.add_theme_font_override("font", _title_font())
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(title)
-	var line := "Enemy High Command destroyed." if won else "Your High Command has fallen."
-	var who := ""
-	if campaign:
-		var outro: Array = rep.get("outro", ["ortiz", ""])
-		line = "“%s”" % String(outro[1])
-		who = "%s, %s" % [Campaign.speaker(String(outro[0]))["name"], Campaign.speaker(String(outro[0]))["role"]]
-	var sub := UiKit.label(line, 20, Color(UiKit.INK, 0.9))
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	sub.custom_minimum_size.x = 640
-	v.add_child(sub)
-	if who != "":
-		var by := UiKit.label(who, 15, UiKit.DIM)
-		by.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		v.add_child(by)
-	v.add_child(_vgap(22))
+	v.add_child(_vgap(18))
 	var sp := PanelContainer.new()
-	sp.add_theme_stylebox_override("panel", UiKit.padded(UiKit.flat(Color(0.05, 0.06, 0.066, 0.94), Color(1, 1, 1, 0.16), 8, 1, 12), 18, 12, 18, 12))
-	sp.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	sp.draw.connect(func() -> void: UiKit.sheen(sp, Rect2(Vector2.ZERO, sp.size), 0.7))
-	UiKit.accent(sp, tone, 40.0, 12.0)
+	sp.add_theme_stylebox_override("panel", UiKit.padded(MenuKit.soft(Color(0.05, 0.06, 0.066, 0.94), Color(0.25, 0.27, 0.285), 3), 22, 14, 22, 14))
 	v.add_child(sp)
 	var sv := VBoxContainer.new()
-	sv.add_theme_constant_override("separation", 8)
+	sv.add_theme_constant_override("separation", 10)
 	sp.add_child(sv)
 	var top := HBoxContainer.new()
-	top.alignment = BoxContainer.ALIGNMENT_CENTER
 	top.add_theme_constant_override("separation", 0)
 	sv.add_child(top)
 	var secs := int(rep.get("seconds", wd.tick / 10))
+	var recs: Dictionary = rep.get("records", {})
+	var best: Dictionary = rep.get("best_before", {})
+	# Time leads: it is the measure of a win.
+	var time_cell := _end_cell("Time", Campaign.clock(secs), 46, UiKit.INK, 200)
 	if campaign and won:
-		# Time is the measure of a win: it leads, large, with the stars and
-		# the records under it.
-		var recs: Dictionary = rep.get("records", {})
-		var best: Dictionary = rep.get("best_before", {})
-		var time_cell := _end_cell("Time", Campaign.clock(secs), 46, tone, 250)
-		var stars := Label.new()
-		stars.text = "★".repeat(int(rep.get("stars", 0))) + "☆".repeat(3 - int(rep.get("stars", 0)))
-		stars.add_theme_font_size_override("font_size", 26)
-		stars.add_theme_color_override("font_color", tone)
-		stars.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var stars := Control.new()
+		stars.custom_minimum_size = Vector2(0, 26)
+		stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var earned := int(rep.get("stars", 0))
+		stars.draw.connect(func() -> void: MenuKit.stars(stars, Vector2(stars.size.x * 0.5 + 39.0, 13), earned, 11.0))
 		time_cell.add_child(stars)
 		var tnote := "Par %s" % Campaign.clock(int(rep.get("par", 0)))
 		if bool(recs.get("new_time", false)):
-			tnote = "NEW BEST  ·  was %s" % Campaign.clock(int(best.get("time", 0)))
+			tnote = "New best  ·  was %s" % Campaign.clock(int(best.get("time", 0)))
 		elif not best.is_empty():
 			tnote = "Best %s  ·  par %s" % [Campaign.clock(int(best["time"])), Campaign.clock(int(rep.get("par", 0)))]
-		var tn := UiKit.label(tnote, 14, UiKit.GREEN if bool(recs.get("new_time", false)) else UiKit.DIM)
+		var tn := UiKit.label(tnote, 15, UiKit.INK if bool(recs.get("new_time", false)) else UiKit.DIM)
 		tn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		time_cell.add_child(tn)
-		top.add_child(time_cell)
-		top.add_child(_divider(70))
-		var score_cell := _end_cell("Score", str(int(rep.get("score", 0))), 40, UiKit.INK, 230)
+	top.add_child(time_cell)
+	top.add_child(_divider(70))
+	if campaign and won:
+		var score_cell := _end_cell("Score", UiKit.money(int(rep.get("score", 0))), 46, UiKit.INK, 200)
 		var snote := ""
 		if bool(recs.get("new_score", false)):
-			snote = "NEW BEST  ·  was %d" % int(best.get("score", 0))
+			snote = "New best  ·  was %s" % UiKit.money(int(best.get("score", 0)))
 		elif not best.is_empty():
-			snote = "Best %d" % int(best["score"])
+			snote = "Best %s" % UiKit.money(int(best["score"]))
 		if snote != "":
-			var sn := UiKit.label(snote, 14, UiKit.GREEN if bool(recs.get("new_score", false)) else UiKit.DIM)
+			var sn := UiKit.label(snote, 15, UiKit.INK if bool(recs.get("new_score", false)) else UiKit.DIM)
 			sn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			score_cell.add_child(sn)
 		top.add_child(score_cell)
 	else:
-		var main_cells := [["Enemies destroyed", str(wd.s_kills[s]), tone], ["Units lost", str(wd.s_lost[s]), UiKit.INK]]
-		for k in main_cells.size():
-			if k > 0:
-				top.add_child(_divider(56))
-			top.add_child(_end_cell(main_cells[k][0], main_cells[k][1], 40, main_cells[k][2], 230))
-	sv.add_child(_rule(0.1))
+		var line := "High Command destroyed" if won else "High Command lost"
+		var result_cell := _end_cell("Result", "WON" if won else "LOST", 46, UiKit.INK if won else MenuKit.CORAL, 200)
+		var rn := UiKit.label(line, 15, UiKit.DIM)
+		rn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		result_cell.add_child(rn)
+		top.add_child(result_cell)
+	sv.add_child(_rule(0.12))
 	var low := HBoxContainer.new()
-	low.alignment = BoxContainer.ALIGNMENT_CENTER
 	low.add_theme_constant_override("separation", 0)
 	sv.add_child(low)
-	var cells := [["Time", Campaign.clock(secs)], ["Units built", str(wd.s_built[s])], ["Money earned", UiKit.money(wd.s_earned[s])]]
-	if campaign and won:
-		cells = [["Destroyed", str(wd.s_kills[s])], ["Lost", str(wd.s_lost[s])], ["Units built", str(wd.s_built[s])], ["Money earned", UiKit.money(wd.s_earned[s])]]
+	var cells := [["Destroyed", str(wd.s_kills[s])], ["Lost", str(wd.s_lost[s])], ["Units built", str(wd.s_built[s])], ["Money earned", UiKit.money(wd.s_earned[s])]]
 	for k in cells.size():
 		if k > 0:
 			low.add_child(_divider(36))
-		low.add_child(_end_cell(cells[k][0], cells[k][1], 24, Color(UiKit.INK, 0.9), 140))
-	v.add_child(_vgap(26))
+		low.add_child(_end_cell(cells[k][0], cells[k][1], 26, Color(UiKit.INK, 0.92), 120))
+	v.add_child(_vgap(18))
+	# The actions, as wide as the card: the next step takes what is left.
 	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 12)
 	v.add_child(row)
-	var quit := UiKit.secondary("MAIN MENU", 19, Vector2(200, 60))
+	var quit := MenuKit.FlatButton.new("MAIN MENU", 170, 62)
 	quit.pressed.connect(func() -> void: battle.leave.emit("menu"))
 	row.add_child(quit)
 	var next_id := String(rep.get("next", ""))
+	var go: MenuKit.ActionButton
 	if campaign and won and next_id != "":
-		var again := UiKit.button("REPLAY", 19, UiKit.PANEL_HI, Vector2(170, 60))
+		var again := MenuKit.FlatButton.new("REPLAY", 170, 62)
 		again.pressed.connect(func() -> void: battle.restart())
 		row.add_child(again)
-		var nxt := UiKit.primary("NEXT MISSION", 21, Vector2(260, 60))
-		nxt.pressed.connect(func() -> void: battle.next_level())
-		row.add_child(nxt)
+		go = MenuKit.ActionButton.new("NEXT MISSION", 23, 62)
+		go.pressed.connect(func() -> void: battle.next_level())
 	else:
-		var again2 := UiKit.primary("PLAY AGAIN" if won else "TRY AGAIN", 21, Vector2(240, 60))
-		again2.pressed.connect(func() -> void: battle.restart())
-		row.add_child(again2)
+		go = MenuKit.ActionButton.new("PLAY AGAIN" if won else "TRY AGAIN", 23, 62)
+		go.pressed.connect(func() -> void: battle.restart())
+	go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(go)
 	o.modulate.a = 0.0
 	var tw := o.create_tween()
 	tw.tween_interval(1.0)

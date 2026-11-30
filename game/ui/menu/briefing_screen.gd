@@ -45,7 +45,7 @@ func build() -> void:
 	if training:
 		chap.add_child(_tag("TRAINING", UiKit.STEEL))
 	if menu.won(id):
-		chap.add_child(_tag("WON", UiKit.GREEN))
+		chap.add_child(_tag("COMPLETED", MenuKit.PICK_ON))
 	var title := MenuKit.heading(String(info["title"]), 42 if c else 56)
 	UiKit.lift(title, 0.4)
 	left.add_child(title)
@@ -59,7 +59,7 @@ func build() -> void:
 	left.add_child(row)
 	# The same square viewport for every mission, as big as the screen
 	# allows beside the objectives and the rail.
-	var obj_w := 240.0 if c else 250.0
+	var obj_w := 250.0 if c else 300.0
 	var rail_w := 430.0 if c else 460.0
 	var side := minf(menu.inner().x - rail_w - (36.0 if c else 56.0) - obj_w - (24.0 if c else 28.0), menu.inner().y - (215.0 if c else 250.0))
 	side = clampf(side, 220.0, 360.0)
@@ -83,6 +83,13 @@ func build() -> void:
 		ol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		objs.add_child(ob)
+	objs.add_child(MenuKit.gap(18 if c else 26))
+	objs.add_child(MenuKit.section("On the map"))
+	objs.add_child(MenuKit.gap(4))
+	objs.add_child(_key(MilSym.HQ, false, "Your HQ"))
+	objs.add_child(_key(MilSym.HQ, true, "Enemy HQ"))
+	objs.add_child(_key(MilSym.FORT, true, "Guns and towers"))
+	objs.add_child(_key(MilSym.INF, true, "Barracks, factory"))
 
 	# The record, the choices and START, on the right.
 	var panel := MenuKit.glass(22, 18 if c else 22, 22, 20 if c else 22)
@@ -103,7 +110,7 @@ func build() -> void:
 		cap = "REPLAY"
 	if menu.saved_here(id):
 		cap = "RESTART MISSION"
-	var go := MenuKit.ActionButton.new(cap, 24, 62 if c else 66)
+	var go := MenuKit.ActionButton.new(cap, 24, 62 if c else 72)
 	go.pressed.connect(func() -> void: menu.start_campaign(id))
 	pv.add_child(go)
 
@@ -120,8 +127,11 @@ func _recon(id: String, room: Vector2, accent: Color) -> Control:
 	var m := SurveyMap.rendered(String(Campaign.level(id).get("map", id)), md, false, 0.95)
 	var obj_name := String(Campaign.level(id).get("obj", "OBJ"))
 	var view := SurveyMap.view(m, room, func(over: Control, k: Vector2) -> void:
+		over.draw_rect(Rect2(Vector2.ZERO, over.size), Color(0.035, 0.045, 0.05, 0.22))
 		# The enemy's works in APP-6: its headquarters, its defences and what
-		# it trains in; the rest show in the picture itself.
+		# it trains in; the rest show in the picture itself. The most telling
+		# first, each later one set clear of those before it on a short leader.
+		var marks: Array = []
 		for e: Dictionary in data["enemy"]:
 			var t := int(e["type"])
 			var kind := -1
@@ -138,7 +148,30 @@ func _recon(id: String, room: Vector2, accent: Color) -> Control:
 				continue
 			var bs := float(Tables.BUILDINGS[t]["size"])
 			var c := (Vector2(float(e["x"]), float(e["y"])) + Vector2(bs, bs) * 0.5) * k
-			MilSym.unit(over, c, 15.0, true, kind, t != Tables.B_BUNKER and t != Tables.B_TURRET and t != Tables.B_TOWER)
+			var rank := 0 if kind == MilSym.HQ else (2 if kind == MilSym.FORT else 1)
+			marks.append([rank, marks.size(), c, kind, t != Tables.B_BUNKER and t != Tables.B_TURRET and t != Tables.B_TOWER])
+		marks.sort_custom(func(p: Array, q: Array) -> bool:
+			return int(p[0]) < int(q[0]) or (int(p[0]) == int(q[0]) and int(p[1]) < int(q[1])))
+		var set_down: Array[Vector2] = []
+		for mk: Array in marks:
+			var true_at: Vector2 = mk[2]
+			var at := true_at
+			for go_round in 8:
+				var clear := true
+				for q: Vector2 in set_down:
+					var d := at - q
+					if d.length() < 21.0:
+						var away := d.normalized() if d.length() > 0.5 else Vector2.from_angle(float(set_down.size()) * 2.4)
+						at = q + away * 21.0
+						clear = false
+				if clear:
+					break
+			at = at.clamp(Vector2(12, 12), over.size - Vector2(12, 12))
+			if at.distance_to(true_at) > 4.0:
+				over.draw_line(true_at, at, Color(0.95, 0.6, 0.55, 0.8), 1.0, true)
+				over.draw_circle(true_at, 2.0, Color(0.95, 0.6, 0.55, 0.9), true, -1.0, true)
+			MilSym.unit(over, at, 15.0, true, int(mk[3]), bool(mk[4]))
+			set_down.append(at)
 		if md.starts.size() >= 2:
 			var you := (Vector2(md.starts[0]) + Vector2(0.5, 0.5)) * k
 			var goal := (Vector2(md.starts[1]) + Vector2(0.5, 0.5)) * k
@@ -148,14 +181,15 @@ func _recon(id: String, room: Vector2, accent: Color) -> Control:
 			for q in 13:
 				var t2 := float(q) / 12.0
 				pts.append(you.lerp(mid, t2).lerp(mid.lerp(goal, t2), t2))
-			var r0 := 26.0
+			# The outline stays inside the frame, and its name with it.
+			var r0 := clampf(minf(minf(goal.x, over.size.x - goal.x), minf(goal.y, over.size.y - goal.y)) - 5.0, 14.0, 28.0)
 			var trimmed := PackedVector2Array()
 			for q in pts:
-				if q.distance_to(you) > 16.0 and q.distance_to(goal) > r0 + 6.0:
+				if q.distance_to(you) > 18.0 and q.distance_to(goal) > r0 + 14.0:
 					trimmed.append(q)
-			MilSym.axis(over, trimmed, 12.0, Color(0.55, 0.75, 0.92), 0.1)
-			MilSym.objective(over, goal, Vector2(r0, r0 * 0.8), obj_name, MenuKit.PICK_ON, float(id.hash() % 7))
-			MilSym.unit(over, you, 16.0, false, MilSym.HQ))
+			MilSym.route(over, trimmed, Color(0.62, 0.8, 0.94), 3.0)
+			MilSym.objective(over, goal, Vector2(r0, r0 * 0.8), obj_name, MenuKit.PICK_ON, float(id.hash() % 7), false, Rect2(Vector2.ZERO, over.size))
+			MilSym.unit(over, you, 17.0, false, MilSym.HQ))
 	view.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	return view
 
@@ -210,9 +244,26 @@ func _record(info: Dictionary, id: String) -> Control:
 	st.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	st.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var n := int(b.get("stars", 0))
-	st.draw.connect(func() -> void: MenuKit.stars(st, Vector2(st.size.x, 14), n, 12.0))
+	st.draw.connect(func() -> void: MenuKit.stars(st, Vector2(st.size.x, 14), n, 10.0))
 	row.add_child(st)
 	return v
+
+
+## One line of the map's key: the symbol, then what it stands for.
+func _key(kind: int, hostile: bool, text: String) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	h.custom_minimum_size.y = 30
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mark := Control.new()
+	mark.custom_minimum_size = Vector2(34, 30)
+	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mark.draw.connect(func() -> void: MilSym.unit(mark, Vector2(17, 15), 14.0, hostile, kind, hostile and kind != MilSym.FORT and kind != MilSym.HQ))
+	h.add_child(mark)
+	var l := UiKit.label(text, 16, Color(0.76, 0.773, 0.745))
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(l)
+	return h
 
 
 func _tag(text: String, col: Color) -> Control:

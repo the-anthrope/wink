@@ -492,7 +492,14 @@ func loadout(level_key: String, figures: bool, score: bool) -> VBoxContainer:
 	v.add_child(MenuKit.gap(16 if c else 20))
 	v.add_child(MenuKit.rule())
 	v.add_child(MenuKit.gap(16 if c else 20))
-	v.add_child(MenuKit.section("Difficulty"))
+	var dhead := MenuKit.section("Difficulty")
+	var dsp := Control.new()
+	dsp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dsp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dhead.add_child(dsp)
+	note.add_theme_font_override("font", UiKit.num())
+	dhead.add_child(note)
+	v.add_child(dhead)
 	v.add_child(MenuKit.gap(8))
 	var lbar := _segment_bar()
 	v.add_child(lbar)
@@ -506,36 +513,35 @@ func loadout(level_key: String, figures: bool, score: bool) -> VBoxContainer:
 			restyle.call())
 		lbar.get_child(0).add_child(s)
 		levels.append(s)
-	v.add_child(MenuKit.gap(5))
-	v.add_child(note)
 	if figures:
-		v.add_child(MenuKit.gap(8 if c else 12))
-		var grid := GridContainer.new()
-		grid.columns = 2
-		grid.add_theme_constant_override("h_separation", 24)
-		grid.add_theme_constant_override("v_separation", 8)
-		grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		v.add_child(grid)
+		# What the level changes, on ruled lines: the name left, the figure right.
+		v.add_child(MenuKit.gap(10 if c else 14))
 		var heads := ["Enemy damage", "Enemy income", "Your income", "Starting funds"]
+		var rows: Array[Control] = []
 		for k in heads.size():
-			var cell := VBoxContainer.new()
-			cell.add_theme_constant_override("separation", -2)
-			cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			grid.add_child(cell)
-			var cap := UiKit.label(heads[k], 13, UiKit.DIM)
-			cell.add_child(cap)
-			var val := UiKit.label("", 19, UiKit.INK, true)
-			cell.add_child(val)
+			var line := HBoxContainer.new()
+			line.custom_minimum_size.y = 30 if c else 34
+			line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var cap := UiKit.label(heads[k], 16, Color(0.76, 0.773, 0.745))
+			cap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			line.add_child(cap)
+			var val := UiKit.label("", 20, UiKit.INK, true)
+			val.add_theme_font_override("font", UiKit.num())
+			val.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			line.add_child(val)
 			values.append(val)
+			rows.append(line)
+		v.add_child(MenuKit.ruled(rows))
 	restyle.call()
 	return v
 
 
 func _segment_bar() -> PanelContainer:
 	var seg := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0, 0, 0, 0)
+	# A recessed track: the parts read as one control, each with its edge.
+	var sb: StyleBoxFlat = MenuKit.soft(Color(0.055, 0.063, 0.07, 0.72), Color(0.2, 0.22, 0.235), 3).duplicate()
+	sb.set_content_margin_all(0.0)
 	seg.add_theme_stylebox_override("panel", sb)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 0)
@@ -545,7 +551,7 @@ func _segment_bar() -> PanelContainer:
 
 func _divider() -> ColorRect:
 	var d := ColorRect.new()
-	d.color = Color(1, 1, 1, 0.0)
+	d.color = Color(1, 1, 1, 0.1)
 	d.custom_minimum_size = Vector2(1, 30)
 	d.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	d.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -565,7 +571,7 @@ func confirm(title: String, lines: PackedStringArray, ok: String, on_ok: Callabl
 	var centre := _full(CenterContainer.new())
 	_modal.add_child(centre)
 	var p := MenuKit.glass(34, 30, 34, 30, MenuKit.CORAL)
-	var sb := UiKit.padded(UiKit.flat(Color(0.04, 0.047, 0.052, 0.98), Color(1, 1, 1, 0.12), 10, 1, 10), 34, 30, 34, 30)
+	var sb := UiKit.padded(MenuKit.soft(Color(0.055, 0.063, 0.07, 0.98), Color(0.24, 0.26, 0.275), 3, 1, 10), 34, 28, 34, 30)
 	sb.shadow_color = Color(0, 0, 0, 0.35)
 	p.add_theme_stylebox_override("panel", sb)
 	centre.add_child(p)
@@ -578,24 +584,21 @@ func confirm(title: String, lines: PackedStringArray, ok: String, on_ok: Callabl
 		var last := i == lines.size() - 1 and lines.size() > 1
 		if last:
 			v.add_child(MenuKit.gap(10))
-		var l := MenuKit.para(lines[i], 22, UiKit.INK if last else Color(UiKit.INK, 0.86), 520, 10)
-		if last:
-			l.add_theme_font_override("font", UiKit.semi())
+		var l := MenuKit.para(lines[i], 21, MenuKit.CORAL.lightened(0.2) if last else Color(UiKit.INK, 0.9), 520, 10)
 		v.add_child(l)
 		v.add_child(MenuKit.gap(4))
 	v.add_child(MenuKit.gap(24))
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 24)
-	row.alignment = BoxContainer.ALIGNMENT_END
+	row.add_theme_constant_override("separation", 16)
 	v.add_child(row)
-	var cancel := MenuKit.FlatButton.new("CANCEL", 130, 64)
-	cancel.fill = Color(0, 0, 0, 0)
-	cancel.edge = Color(0, 0, 0, 0)
+	var cancel := MenuKit.FlatButton.new("CANCEL", 200, 60)
+	cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cancel.pressed.connect(func() -> void:
 		click()
 		close_modal())
 	row.add_child(cancel)
-	var yes := MenuKit.FlatButton.new(ok, 230, 64)
+	var yes := MenuKit.FlatButton.new(ok, 260, 60)
+	yes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	yes.fill = Color(0.455, 0.157, 0.125, 0.98)
 	yes.edge = Color(0.796, 0.412, 0.357)
 	yes.pressed.connect(func() -> void:
@@ -654,8 +657,8 @@ func _full(c: Control) -> Control:
 func _make_main_scrim() -> Control:
 	var root := _full(Control.new())
 	var ink := Color(0.012, 0.016, 0.02)
-	var side := UiKit.gradient(PackedFloat32Array([0.0, 0.3, 0.45, 0.65, 1.0]),
-		PackedColorArray([Color(ink, 0.84), Color(ink, 0.78), Color(ink, 0.35), Color(ink, 0.1), Color(ink, 0.0)]), Vector2(0, 0), Vector2(1, 0))
+	var side := UiKit.gradient(PackedFloat32Array([0.0, 0.26, 0.42, 0.58, 1.0]),
+		PackedColorArray([Color(ink, 0.86), Color(ink, 0.78), Color(ink, 0.55), Color(ink, 0.0), Color(ink, 0.0)]), Vector2(0, 0), Vector2(1, 0))
 	root.add_child(_full(side))
 	var top := UiKit.gradient(PackedFloat32Array([0.0, 1.0]), PackedColorArray([Color(ink, 0.35), Color(ink, 0.0)]), Vector2(0, 0), Vector2(0, 1))
 	top.set_anchors_preset(Control.PRESET_TOP_WIDE)

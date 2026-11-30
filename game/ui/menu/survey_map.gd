@@ -188,10 +188,14 @@ static func view(m: Dictionary, size: Vector2, overlay: Callable, fit: bool = fa
 	var cells: Vector2 = m["cells"]
 	over.draw.connect(func() -> void:
 		var sz := over.size
-		for g in range(1, 6):
-			var t := float(g) / 6.0
-			over.draw_line(Vector2(sz.x * t, 0), Vector2(sz.x * t, sz.y), Color(1, 1, 1, 0.013), 1.0)
-			over.draw_line(Vector2(0, sz.y * t), Vector2(sz.x, sz.y * t), Color(1, 1, 1, 0.013), 1.0)
+		for g in range(1, 4):
+			var t := float(g) / 4.0
+			over.draw_line(Vector2(sz.x * t, 0), Vector2(sz.x * t, sz.y), Color(1, 1, 1, 0.07), 1.0)
+			over.draw_line(Vector2(0, sz.y * t), Vector2(sz.x, sz.y * t), Color(1, 1, 1, 0.07), 1.0)
+			# Ticks on the frame where the lines meet it.
+			for e: float in [0.0, 1.0]:
+				over.draw_line(Vector2(sz.x * t, sz.y * e), Vector2(sz.x * t, sz.y * e + (6.0 if e == 0.0 else -6.0)), Color(1, 1, 1, 0.4), 1.0)
+				over.draw_line(Vector2(sz.x * e, sz.y * t), Vector2(sz.x * e + (6.0 if e == 0.0 else -6.0), sz.y * t), Color(1, 1, 1, 0.4), 1.0)
 		overlay.call(over, sz / cells))
 	return box
 

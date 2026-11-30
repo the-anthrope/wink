@@ -12,8 +12,8 @@ var arg: String = ""   ## A level id to select, or "" for the next level.
 
 ## Labels go above an objective, or below or beside it where neighbours
 ## or the map's edge crowd it.
-const BELOW := ["m1", "m5"]
-const RIGHT := ["t1"]
+const BELOW := ["m5"]
+const RIGHT := ["t1", "m1"]
 
 var _map: OpMap
 var _dossier: VBoxContainer
@@ -39,12 +39,19 @@ func build() -> void:
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(body)
-	# The map keeps the province's shape; what is left of the width stays open.
+	# The map keeps the province's shape, as wide as the height there is
+	# allows; the dossier beside it takes the rest and stands as tall.
+	var keys := not MenuKit.touch_ui(menu)
+	var body_h := menu.inner().y - 60.0 - (10.0 if c else 18.0) - (40.0 if keys else 0.0)
+	var gutter := 24.0 if c else 32.0
+	var map_w := minf(body_h * 112.0 / 84.0, menu.inner().x - (400.0 if c else 430.0) - gutter)
 	var fit := AspectRatioContainer.new()
 	fit.ratio = 112.0 / 84.0
 	fit.stretch_mode = AspectRatioContainer.STRETCH_FIT
 	fit.alignment_horizontal = AspectRatioContainer.ALIGNMENT_BEGIN
-	fit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fit.alignment_vertical = AspectRatioContainer.ALIGNMENT_BEGIN
+	fit.custom_minimum_size.x = map_w
+	fit.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	fit.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	fit.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	body.add_child(fit)
@@ -67,6 +74,8 @@ func build() -> void:
 	rsb.border_width_left = 1
 	rail.add_theme_stylebox_override("panel", rsb)
 	rail.custom_minimum_size.x = 400 if c else 430
+	rail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rail.custom_minimum_size.y = minf(body_h, map_w * 84.0 / 112.0)
 	rail.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	body.add_child(rail)
 	_dossier = VBoxContainer.new()
@@ -86,6 +95,7 @@ func _select(i: int, sound: bool = true) -> void:
 	_map.selected = _sel
 	_map.queue_redraw()
 	for ch in _dossier.get_children():
+		_dossier.remove_child(ch)
 		ch.queue_free()
 	var c := menu.compact()
 	var info: Dictionary = Campaign.LEVELS[_sel]
@@ -99,9 +109,10 @@ func _select(i: int, sound: bool = true) -> void:
 	_dossier.add_child(chap)
 	chap.add_child(UiKit.caption(String(info["chapter"]), 16, accent if st > 0 else MenuKit.LOCK_TEXT))
 	if st == 2:
-		chap.add_child(_tag("WON", UiKit.GREEN))
+		chap.add_child(_tag("COMPLETED", MenuKit.PICK_ON))
 	elif _sel == _map.next:
-		chap.add_child(_tag("NEXT", accent))
+		# What to do next is always amber, training or not.
+		chap.add_child(_tag("NEXT", UiKit.AMBER))
 	var title := MenuKit.heading(String(info["title"]), 28 if c else 31, UiKit.INK if st > 0 else MenuKit.LOCK_TITLE)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title.custom_minimum_size.x = 330
@@ -116,7 +127,8 @@ func _select(i: int, sound: bool = true) -> void:
 	# greyed while locked.
 	var pic_path := "res://assets/maps/%s.jpg" % String(info.get("map", id))
 	var art := Control.new()
-	art.custom_minimum_size = Vector2(0, 130 if c else 150)
+	art.custom_minimum_size = Vector2(0, 96 if c else 150)
+	art.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	art.clip_contents = true
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if ResourceLoader.exists(pic_path):
@@ -136,34 +148,47 @@ func _select(i: int, sound: bool = true) -> void:
 	else:
 		art.draw.connect(func() -> void:
 			var r := Rect2(Vector2.ZERO, art.size)
-			art.draw_style_box(UiKit.flat(Color(0.141, 0.169, 0.161, 0.92), Color(1, 1, 1, 0.08), 2), r)
+			art.draw_style_box(MenuKit.soft(Color(0.141, 0.169, 0.161, 0.92), Color(1, 1, 1, 0.08), 2), r)
 			MenuKit.topo(art, r.grow(-2.0), _sel + 1, Color(0.62, 0.72, 0.78, 0.09))
 			var acc := Color(MenuKit.LOCK_TEXT, 0.65) if st == 0 else accent
 			MenuKit.motif(art, id, r.grow(-8.0), Color(0.78, 0.84, 0.86, 0.75), acc, Color(0.85, 0.47, 0.41, 0.5 if st == 0 else 0.95)))
 	_dossier.add_child(art)
 	_dossier.add_child(MenuKit.gap(16 if c else 20))
-	# The record on ruled lines: best time, stars and score once won; par.
+	# The record on ruled lines, the same four figures whether or not the
+	# level has been won: best time, score, stars, par.
 	var b := menu.best(id)
+	var won := st == 2
 	_dossier.add_child(MenuKit.rule())
-	_dossier.add_child(MenuKit.gap(10))
-	var rec := HBoxContainer.new()
-	rec.add_theme_constant_override("separation", 28)
+	_dossier.add_child(MenuKit.gap(8))
+	var rec := GridContainer.new()
+	rec.columns = 4 if not c else 2
+	rec.add_theme_constant_override("h_separation", 22)
+	rec.add_theme_constant_override("v_separation", 6)
 	rec.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_dossier.add_child(rec)
-	if st == 2:
-		rec.add_child(MenuKit.figure("Best time", Campaign.clock(int(b.get("time", 0))), UiKit.INK, 28))
-		rec.add_child(MenuKit.figure("Score", UiKit.money(int(b.get("score", 0))), UiKit.INK, 28))
-		var stars := Control.new()
-		stars.custom_minimum_size = Vector2(78, 44)
-		stars.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var n := int(b.get("stars", 0))
-		stars.draw.connect(func() -> void: MenuKit.stars(stars, Vector2(stars.size.x, 30), n, 9.0))
-		rec.add_child(stars)
-	rec.add_child(MenuKit.figure("Par", Campaign.clock(int(info["par"])), Color(UiKit.INK, 0.75), 28))
-	_dossier.add_child(MenuKit.gap(10))
+	var fs := 24
+	var quiet := Color(0.5, 0.53, 0.54)
+	var cells: Array[Control] = [
+		MenuKit.figure("Best time", Campaign.clock(int(b.get("time", 0))) if won else "–:––", UiKit.INK if won else quiet, fs),
+		MenuKit.figure("Score", UiKit.money(int(b.get("score", 0))) if won else "–", UiKit.INK if won else quiet, fs)]
+	var stars_cell := VBoxContainer.new()
+	stars_cell.add_theme_constant_override("separation", 3)
+	stars_cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stars_cell.add_child(UiKit.caption("Stars", 14, UiKit.DIM))
+	var stars := Control.new()
+	stars.custom_minimum_size = Vector2(72, 26)
+	stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var n := int(b.get("stars", 0)) if won else 0
+	stars.draw.connect(func() -> void: MenuKit.stars(stars, Vector2(68, 13), n, 9.0))
+	stars_cell.add_child(stars)
+	cells.append(stars_cell)
+	cells.append(MenuKit.figure("Par", Campaign.clock(int(info["par"])), Color(UiKit.INK, 0.85), fs))
+	for cell in cells:
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rec.add_child(cell)
+	_dossier.add_child(MenuKit.gap(8))
 	_dossier.add_child(MenuKit.rule())
-	_dossier.add_child(MenuKit.gap(20 if c else 24))
+	_dossier.add_child(MenuKit.gap(14 if c else 20))
 	if st == 0:
 		var note := "Win %s first" % String(Campaign.LEVELS[_sel - 1]["chapter"]) if _sel > 0 else ""
 		if _sel == Campaign.first_mission() and menu.can_skip_training():
@@ -184,12 +209,10 @@ func _select(i: int, sound: bool = true) -> void:
 		go.pressed.connect(_open.bind(_sel))
 		_dossier.add_child(go)
 	if menu.can_skip_training():
-		_dossier.add_child(MenuKit.gap(12))
-		var skip := MenuKit.FlatButton.new("SKIP TRAINING", 0, 52, 17)
-		skip.size_flags_horizontal = Control.SIZE_FILL
-		skip.fill = Color(0.07, 0.09, 0.1, 0.6)
-		skip.edge = Color(UiKit.STEEL, 0.55)
-		skip.text_col = UiKit.STEEL.lightened(0.15)
+		# A quiet way past the training: words, not a second button.
+		var skip := MenuKit.TextAction.new("SKIP TRAINING", 0)
+		skip.small = true
+		skip.col = UiKit.STEEL.lightened(0.2)
 		skip.pressed.connect(func() -> void:
 			menu.pick()
 			menu.skip_training()
@@ -256,7 +279,7 @@ class OpMap:
 	const CELLS := Vector2(112, 84)
 	const OFF_WHITE := Color(0.9, 0.9, 0.86)
 	const LOCKED := Color(0.62, 0.65, 0.64)
-	const AXIS := Color(0.55, 0.75, 0.92)
+	const AXIS := Color(0.86, 0.84, 0.77, 0.34)
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_STOP
@@ -283,11 +306,11 @@ class OpMap:
 		return cell(Vector2(CampaignMaps.PROVINCE_SPOTS.get(String(Campaign.LEVELS[i]["id"]), Vector2i(56, 42))))
 
 	func _rad() -> float:
-		return clampf(_frame().size.x * 0.03, 15.0, 24.0)
+		return clampf(_frame().size.x * 0.034, 20.0, 27.0)
 
 	func _hit(p: Vector2) -> int:
 		for i in Campaign.LEVELS.size():
-			if spot(i).distance_to(p) <= _rad() + 10.0 or (i < _labels.size() and _labels[i].grow(6.0).has_point(p)):
+			if spot(i).distance_to(p) <= maxf(_rad() + 10.0, 30.0) or (i < _labels.size() and _labels[i].grow(6.0).has_point(p)):
 				return i
 		return -1
 
@@ -344,7 +367,13 @@ class OpMap:
 		var axis_pts := PackedVector2Array()
 		for c: Vector2 in [Vector2(22, 62), Vector2(31, 52), Vector2(40, 42), Vector2(44, 32), Vector2(48, 22), Vector2(56, 13)]:
 			axis_pts.append(cell(c))
-		MilSym.axis(self, _smooth(axis_pts), clampf(f.size.x * 0.035, 14.0, 26.0), AXIS, 0.1)
+		# Quiet, under the way and the marks: it is the plan, not the next step.
+		var axis_line := _smooth(axis_pts)
+		draw_polyline(axis_line, AXIS, 2.0, true)
+		var tip := axis_line[axis_line.size() - 1]
+		var along := (tip - axis_line[axis_line.size() - 3]).normalized()
+		var across := Vector2(-along.y, along.x)
+		draw_polyline(PackedVector2Array([tip - along * 14.0 + across * 8.0, tip, tip - along * 14.0 - across * 8.0]), AXIS, 2.0, true)
 		# The way in play order: walked off-white, the next leg amber, the rest steel.
 		var rad := _rad()
 		for i in range(1, n):
@@ -363,7 +392,10 @@ class OpMap:
 		for i in n:
 			_labels.append(_objective(i))
 
+	## Amber is the next thing to do, training or not; other training is steel.
 	func _accent(i: int) -> Color:
+		if i == next:
+			return UiKit.AMBER
 		return UiKit.STEEL if bool(Campaign.LEVELS[i]["tutorial"]) else UiKit.AMBER
 
 	## One level as an objective: its outline in its state's colour, its
@@ -400,38 +432,34 @@ class OpMap:
 		var fs := int(rad * 0.9)
 		var cw := nf.get_string_size(code, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		draw_string(nf, p + Vector2(-cw * 0.5, fs * 0.36), code, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col if st > 0 else Color(LOCKED, 0.9))
-		# The objective's name, and its state.
+		# The objective's name on a small plate inside the map's frame; NEXT
+		# under it for the one to play. Stars, once won, sit under the mark.
 		var name := String(info.get("obj", "OBJ"))
 		var lf := UiKit.caps()
-		var ls := 13
+		var ls := 14
 		var lw := lf.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, ls).x
 		var below := BELOW.has(id)
 		var right := RIGHT.has(id)
-		var ly := p.y + rad * 0.82 + 20.0 if below else p.y - rad * 0.82 - 10.0
-		var lx := p.x - lw * 0.5
+		var star_h := 18.0 if st == 2 else 0.0
+		var tag := "NEXT" if i == next else ""
+		var bh := ls + 8.0 + ((ls + 1.0) if tag != "" else 0.0)
+		var box := Rect2(Vector2(p.x - lw * 0.5 - 6.0, p.y - rad * 0.82 - 9.0 - bh), Vector2(lw + 12.0, bh))
+		if below:
+			box.position.y = p.y + rad * 0.82 + 9.0 + star_h
 		if right:
-			ly = p.y + 4.0
-			lx = p.x + rad + 14.0
-		var box := Rect2(Vector2(lx - 6.0, ly - ls - 2.0), Vector2(lw + 12.0, ls + 8.0))
-		var tag := ""
-		if st == 2:
-			tag = "SECURED"
-		elif i == next:
-			tag = "NEXT"
+			box.position = Vector2(p.x + rad + 12.0, p.y - bh * 0.5)
+		var fr := _frame().grow(-6.0)
+		box.position.x = clampf(box.position.x, fr.position.x, fr.end.x - box.size.x)
+		box.position.y = clampf(box.position.y, fr.position.y, fr.end.y - box.size.y)
+		draw_style_box(MenuKit.soft(Color(0.03, 0.04, 0.045, 0.8), Color(col, 0.4) if st > 0 else Color(1, 1, 1, 0.14), 2), box)
+		var ty := box.position.y + ls + 2.0
+		draw_string(lf, Vector2(box.position.x + 6.0, ty), name, HORIZONTAL_ALIGNMENT_LEFT, -1, ls, Color.WHITE if i == selected else (OFF_WHITE if st > 0 else LOCKED))
 		if tag != "":
-			box.size.y += ls + 3.0
-			if not below:
-				box.position.y -= ls + 3.0
-		draw_rect(box, Color(0.03, 0.04, 0.045, 0.82))
-		var ty := box.position.y + ls + 3.0
-		draw_string(lf, Vector2(lx, ty), name, HORIZONTAL_ALIGNMENT_LEFT, -1, ls, Color.WHITE if i == selected else (OFF_WHITE if st > 0 else LOCKED))
-		if tag != "":
-			var tw := lf.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-			draw_string(lf, Vector2(lx + (lw - tw) * 0.5, ty + ls + 2.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col)
+			var tw := lf.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			draw_string(lf, Vector2(box.position.x + (box.size.x - tw) * 0.5, ty + ls + 1.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, UiKit.AMBER)
 		if st == 2:
 			for k in 3:
-				var sy := p.y + rad * 0.82 + (box.size.y + 26.0 if below else 10.0)
-				MenuKit.star(self, Vector2(p.x - 14.0 + 14.0 * k, sy), 5.0, OFF_WHITE if k < stars[i] else Color(0.5, 0.55, 0.57), k < stars[i])
+				MenuKit.star(self, Vector2(p.x - 15.0 + 15.0 * k, p.y + rad * 0.82 + 11.0), 5.5, OFF_WHITE if k < stars[i] else Color(0.5, 0.55, 0.57), k < stars[i])
 		if i == selected:
 			var s2 := rad + 9.0
 			for q: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:

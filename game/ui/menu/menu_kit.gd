@@ -10,7 +10,7 @@ extends RefCounted
 const GLASS := Color(0.06, 0.072, 0.08, 0.3)
 const TICK := Color(0.55, 0.62, 0.65, 0.7)        ## Section strokes and map corners: muted steel.
 const PICK_ON := Color(0.945, 0.941, 0.898)       ## A chosen option's lettering.
-const PICK_OFF := Color(0.678, 0.69, 0.667)        ## An enabled option not chosen (not dim: it is not disabled).
+const PICK_OFF := Color(0.745, 0.757, 0.737)       ## An enabled option not chosen (not dim: it is not disabled).
 const GLASS_EDGE := Color(1, 1, 1, 0.1)
 const CARD := Color(0.058, 0.068, 0.074, 0.94)
 const CARD_NEXT := Color(0.1, 0.098, 0.088, 0.96)
@@ -74,10 +74,38 @@ static func gap(h: float, w: float = 0.0) -> Control:
 	return c
 
 
+static var _soft: Dictionary = {}
+
+
+## The front end's plate: one matte colour, a hairline edge, corners barely
+## softened and never cut (the cut-corner plate is the battle HUD's own).
+static func soft(fill: Color, edge: Color = Color(1, 1, 1, 0.1), radius: int = 3, border: int = 1, shadow: int = 0) -> StyleBoxFlat:
+	var key := "%s|%s|%d|%d|%d" % [fill.to_html(), edge.to_html(), radius, border, shadow]
+	if _soft.has(key):
+		return _soft[key]
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = fill
+	if edge.a > 0.0 and border > 0:
+		sb.border_color = edge
+		sb.set_border_width_all(border)
+	if radius > 0:
+		sb.set_corner_radius_all(mini(radius, 3))
+		sb.corner_detail = 4
+	sb.anti_aliasing = true
+	sb.anti_aliasing_size = 0.7
+	if shadow > 0:
+		sb.shadow_color = Color(0, 0, 0, 0.4)
+		sb.shadow_size = shadow
+		sb.shadow_offset = Vector2(0, 3)
+	sb.set_content_margin_all(8.0)
+	_soft[key] = sb
+	return sb
+
+
 ## A plate for a group of controls, with the amber stroke on top.
 static func glass(l: float = 22, t: float = 20, r: float = 22, b: float = 22, col: Color = UiKit.AMBER) -> PanelContainer:
 	var p := PanelContainer.new()
-	var sb := UiKit.padded(UiKit.flat(GLASS, Color(0, 0, 0, 0), 2, 0), l, t, r, b)
+	var sb := UiKit.padded(MenuKit.soft(GLASS, Color(0, 0, 0, 0), 2, 0), l, t, r, b)
 	p.add_theme_stylebox_override("panel", sb)
 	return p
 
@@ -109,7 +137,7 @@ static func section(text: String, col: Color = UiKit.DIM, tick_col: Color = TICK
 ## A list of plain rows on one plate, with hairlines between them.
 static func group(rows: Array[Control]) -> PanelContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", UiKit.padded(UiKit.flat(Color(0.045, 0.053, 0.058, 0.88), Color(1, 1, 1, 0.1), 8), 0, 0, 0, 0))
+	p.add_theme_stylebox_override("panel", UiKit.padded(MenuKit.soft(Color(0.045, 0.053, 0.058, 0.88), Color(1, 1, 1, 0.1), 8), 0, 0, 0, 0))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 0)
 	p.add_child(v)
@@ -164,7 +192,8 @@ static func prompts(items: Array) -> HBoxContainer:
 		kc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		kc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		kc.draw.connect(func() -> void:
-			UiKit.draw_centered(kc, UiKit.caps(), cap, kc.size * 0.5, 14, Color(UiKit.INK, 0.85)))
+			kc.draw_style_box(MenuKit.soft(Color(0.07, 0.086, 0.094, 0.7), Color(0.92, 0.91, 0.88, 0.3), 2), Rect2(Vector2.ZERO, kc.size))
+			UiKit.draw_centered(kc, UiKit.num(), cap, kc.size * 0.5, 13, Color(UiKit.INK, 0.9)))
 		one.add_child(kc)
 		var l := UiKit.caption(String(it[1]), 15, Color(UiKit.DIM, 0.85))
 		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -499,10 +528,10 @@ static func chip(ci: CanvasItem, text: String, at: Vector2, col: Color, filled: 
 	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 16.0
 	var r := Rect2(at - Vector2(w if right_align else 0.0, 0), Vector2(w, 22))
 	if filled:
-		ci.draw_style_box(UiKit.flat(col, Color(0, 0, 0, 0), 3), r)
+		ci.draw_style_box(MenuKit.soft(col, Color(0, 0, 0, 0), 3), r)
 		text_mid(ci, f, text, r.position.x + 8, r.get_center().y, fs, UiKit.DARK_TEXT)
 	else:
-		ci.draw_style_box(UiKit.flat(Color(col, 0.1), Color(col, 0.7), 3), r)
+		ci.draw_style_box(MenuKit.soft(Color(col, 0.1), Color(col, 0.7), 3), r)
 		text_mid(ci, f, text, r.position.x + 8, r.get_center().y, fs, col)
 	return w
 
@@ -575,15 +604,19 @@ class MenuItem:
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
 		var e := ease(_t, -2.2)
+		# The caption stands on the title's left edge; the chosen line's bar
+		# hangs in the gutter beside it.
 		if e > 0.002:
 			var rh := size.y * 0.5 * (0.5 + 0.5 * e)
-			draw_rect(Rect2(Vector2(0, size.y * 0.5 - rh * 0.5), Vector2(3, rh)), Color(UiKit.AMBER, e))
+			draw_rect(Rect2(Vector2(-20, size.y * 0.5 - rh * 0.5), Vector2(4, rh)), Color(UiKit.AMBER, e))
 		if is_pressed():
-			draw_rect(Rect2(Vector2(0, size.y * 0.5 - size.y * 0.25), Vector2(3, size.y * 0.5)), UiKit.AMBER.lightened(0.3))
-		var x := 28.0
+			draw_rect(Rect2(Vector2(-20, size.y * 0.5 - size.y * 0.25), Vector2(4, size.y * 0.5)), UiKit.AMBER.lightened(0.3))
+		var x := 0.0
 		var f := UiKit.bold_wide()
-		var fs := 22 if quiet else 31
+		var fs := 20 if quiet else 31
 		var col := Color(0.839, 0.835, 0.788).lerp(Color(0.953, 0.945, 0.894), e)
+		if quiet:
+			col = Color(0.62, 0.64, 0.62).lerp(Color(0.953, 0.945, 0.894), e)
 		var cap_h := fs * 0.7
 		if sub != "":
 			var block := cap_h + 24.0
@@ -613,24 +646,26 @@ class BackButton:
 		text = ""
 		focus_mode = Control.FOCUS_NONE
 		tooltip_text = "Back"
-		custom_minimum_size = Vector2(60, 60)
+		custom_minimum_size = Vector2(104, 60)
 		mouse_entered.connect(queue_redraw)
 		mouse_exited.connect(queue_redraw)
 		button_down.connect(queue_redraw)
 		button_up.connect(queue_redraw)
 
 	func _draw() -> void:
-		var r := Rect2(Vector2.ZERO, size)
+		var r := Rect2(Vector2(-10, 0), size + Vector2(10, 0))
 		var col := UiKit.INK
 		if disabled:
 			col = Color(UiKit.MUTED, 0.5)
 		elif is_pressed():
-			draw_rect(r, Color(1, 1, 1, 0.1))
+			draw_style_box(MenuKit.soft(Color(1, 1, 1, 0.1), Color(0, 0, 0, 0), 3, 0), r)
 			col = UiKit.AMBER
 		elif is_hovered():
-			draw_rect(r, Color(1, 1, 1, 0.05))
+			draw_style_box(MenuKit.soft(Color(1, 1, 1, 0.05), Color(0, 0, 0, 0), 3, 0), r)
 			col = UiKit.AMBER
-		MenuKit.chevron(self, size * 0.5 + Vector2(2.0 * dir, 0), 20.0, col, dir, 3.0)
+		# The arrow stands on the screen's left margin, the word beside it.
+		MenuKit.chevron(self, Vector2(9, size.y * 0.5), 18.0, col, dir, 2.8)
+		MenuKit.text_mid(self, UiKit.caps(), "BACK", 30, size.y * 0.5, 15, Color(col, 0.9) if col != UiKit.INK else Color(0.78, 0.8, 0.78))
 
 
 ## Settings as a cog in a square, the same plate as the back button.
@@ -650,13 +685,16 @@ class CogButton:
 
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
-		var col := Color(UiKit.INK, 0.9)
+		var col := UiKit.INK
+		var fill := Color(0.07, 0.086, 0.094, 0.72)
+		var edge := Color(0.92, 0.91, 0.88, 0.16)
 		if is_pressed():
-			draw_rect(r, Color(1, 1, 1, 0.1))
+			fill = Color(0.16, 0.14, 0.09, 0.9)
 			col = UiKit.AMBER
 		elif is_hovered():
-			draw_rect(r, Color(1, 1, 1, 0.05))
+			edge = Color(0.92, 0.91, 0.88, 0.4)
 			col = UiKit.AMBER
+		draw_style_box(MenuKit.soft(fill, edge, 3), r)
 		# A ring with eight short teeth, drawn as strokes.
 		var c := size * 0.5
 		draw_arc(c, 8.5, 0.0, TAU, 40, col, 2.2, true)
@@ -692,8 +730,8 @@ class ActionButton:
 			fill = Color(0.88, 0.61, 0.13)
 		elif is_hovered():
 			fill = Color(1.0, 0.79, 0.33)
-		draw_style_box(UiKit.flat(fill, Color(0, 0, 0, 0), 8), r)
-		draw_line(Vector2(9, 1), Vector2(size.x - 1, 1), Color(1, 1, 1, 0.35), 1.0)
+		draw_style_box(MenuKit.soft(fill, Color(0, 0, 0, 0), 3), r)
+		draw_line(Vector2(3, 1), Vector2(size.x - 3, 1), Color(1, 1, 1, 0.28), 1.0)
 		var f := UiKit.bold_wide()
 		var w := f.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var x := (size.x - w) * 0.5 - 10.0
@@ -701,8 +739,8 @@ class ActionButton:
 		MenuKit.chevron(self, Vector2(x + w + 20.0, size.y * 0.5), fs * 0.6, UiKit.DARK_TEXT, 1.0, 2.8)
 
 
-## A plain flat button: one fill, a hairline edge, two cut corners, a
-## caption. For secondary actions and dialogs.
+## A plain matte button: one fill, a hairline edge, a caption. For
+## secondary actions and dialogs.
 class FlatButton:
 	extends Button
 	var caption: String = ""
@@ -733,7 +771,7 @@ class FlatButton:
 		elif is_hovered():
 			f = fill.lightened(0.06)
 			e = edge.lightened(0.25)
-		draw_style_box(UiKit.flat(f, e, 6), r)
+		draw_style_box(MenuKit.soft(f, e, 3), r)
 		UiKit.draw_centered(self, UiKit.bold_wide(), caption, r.get_center(), fs, text_col)
 
 
@@ -744,6 +782,7 @@ class TextAction:
 	var caption: String = ""
 	var col: Color = UiKit.INK
 	var small: bool = false   ## A subordinate action: smaller, quieter.
+	var bare: bool = false    ## No chevron: the chevron is kept for the line that is chosen.
 
 	func _init(cap: String, w: float = 0.0) -> void:
 		caption = cap
@@ -765,7 +804,8 @@ class TextAction:
 		var w := f.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		MenuKit.text_mid(self, f, caption, 0, size.y * 0.5, fs, c)
 		var cc := UiKit.AMBER if not small or is_hovered() or is_pressed() else Color(0.722, 0.737, 0.71)
-		MenuKit.chevron(self, Vector2(w + 12, size.y * 0.5), 12.0, cc, 1.0, 2.2)
+		if not bare:
+			MenuKit.chevron(self, Vector2(w + 12, size.y * 0.5), 12.0, cc, 1.0, 2.2)
 		if is_hovered() or is_pressed():
 			draw_line(Vector2(0, size.y * 0.5 + fs * 0.65), Vector2(w, size.y * 0.5 + fs * 0.65), Color(UiKit.AMBER, 0.7), 1.0)
 
@@ -784,7 +824,7 @@ class Segment:
 		flat = true
 		text = ""
 		focus_mode = Control.FOCUS_NONE
-		custom_minimum_size = Vector2(w, 56)
+		custom_minimum_size = Vector2(w, 58)
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		mouse_entered.connect(queue_redraw)
 		mouse_exited.connect(queue_redraw)
@@ -794,8 +834,8 @@ class Segment:
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
 		if chosen:
-			draw_rect(r.grow(-1.0), Color(1, 1, 1, 0.07))
-			draw_rect(Rect2(Vector2(16, size.y - 4.0), Vector2(size.x - 32, 3)), MenuKit.PICK_ON)
+			# The chosen part: full lettering and a fine line under it, no slab.
+			draw_rect(Rect2(Vector2(16, size.y - 5.0), Vector2(size.x - 32, 2)), MenuKit.PICK_ON)
 		elif is_pressed():
 			draw_rect(r.grow(-1.0), Color(1.0, 0.72, 0.2, 0.18))
 		elif is_hovered():
@@ -864,15 +904,24 @@ class SettingRow:
 			var nw := UiKit.caps().get_string_size(na, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 			MenuKit.text_mid(self, UiKit.caps(), na, size.x - 4 - nw, size.y * 0.5, 15, UiKit.DIM)
 		elif kind == 0:
+			# A two-part switch, OFF and ON: the part in force is a lit key that
+			# slides across; the other stays readable beside it.
 			var k := ease(clampf(_k, 0.0, 1.0), -2.0)
-			var tr := Rect2(Vector2(size.x - 4 - 52, size.y * 0.5 - 12), Vector2(52, 24))
-			var track := Color(0.09, 0.105, 0.11)
-			draw_style_box(UiKit.flat(track, Color(0.55, 0.6, 0.62, 0.45).lerp(Color(0.7, 0.75, 0.77, 0.7), k), 2), tr)
-			var knob := Rect2(Vector2(lerpf(tr.position.x + 3, tr.end.x - 21, k), tr.position.y + 3), Vector2(18, 18))
-			draw_style_box(UiKit.flat(Color(0.573, 0.608, 0.6).lerp(MenuKit.PICK_ON, k), Color(0, 0, 0, 0), 2), knob)
-			var state := "ON" if on else "OFF"
-			var sw := UiKit.caps().get_string_size(state, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-			MenuKit.text_mid(self, UiKit.caps(), state, tr.position.x - 14 - sw, size.y * 0.5, 15, MenuKit.PICK_ON if on else UiKit.DIM)
+			var tr := Rect2(Vector2(size.x - 4 - 124, size.y * 0.5 - 20), Vector2(124, 40))
+			draw_style_box(MenuKit.soft(Color(0.07, 0.082, 0.09, 0.92), Color(0.3, 0.33, 0.35), 3), tr)
+			var half := (tr.size.x - 6.0) * 0.5
+			var key := Rect2(Vector2(tr.position.x + 3.0 + half * k, tr.position.y + 3.0), Vector2(half, tr.size.y - 6.0))
+			draw_style_box(MenuKit.soft(Color(0.33, 0.36, 0.37).lerp(MenuKit.PICK_ON, k), Color(0, 0, 0, 0), 2, 0), key)
+			var cf := UiKit.caps()
+			for part in 2:
+				var word := "OFF" if part == 0 else "ON"
+				var lit := (part == 1) == on
+				var ww := cf.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+				var cx := tr.position.x + 3.0 + half * (float(part) + 0.5)
+				var wc := Color(0.66, 0.68, 0.67)
+				if lit:
+					wc = UiKit.DARK_TEXT if on else MenuKit.PICK_ON
+				MenuKit.text_mid(self, cf, word, cx - ww * 0.5, size.y * 0.5, 15, wc)
 		else:
 			MenuKit.chevron(self, Vector2(size.x - 12, size.y * 0.5), 12.0, MenuKit.CORAL if kind == 2 else chevron_col, 1.0, 2.4)
 
@@ -931,7 +980,7 @@ class LevelCard:
 			edge = UiKit.AMBER
 		elif is_hovered():
 			edge = Color(UiKit.AMBER, 0.6) if not next else UiKit.AMBER.lightened(0.2)
-		draw_style_box(UiKit.flat(fill, edge, 10, bw, 8), r)
+		draw_style_box(MenuKit.soft(fill, edge, 10, bw, 8), r)
 		if not locked:
 			UiKit.sheen(self, r, 0.5)
 		var pad := 20.0
@@ -961,7 +1010,7 @@ class LevelCard:
 		if art.size.y > 44.0:
 			# The art is a small map inset: dark ground, faint contours, the
 			# level's sketch in mid and light ground values on top.
-			draw_style_box(UiKit.flat(Color(0.141, 0.169, 0.161, 0.92), Color(1, 1, 1, 0.08), 4), art)
+			draw_style_box(MenuKit.soft(Color(0.141, 0.169, 0.161, 0.92), Color(1, 1, 1, 0.08), 4), art)
 			MenuKit.topo(self, art.grow(-2.0), index + 1, Color(0.62, 0.72, 0.78, 0.09))
 			var sketch := Color(0.78, 0.84, 0.86, 0.75)
 			var acc := Color(MenuKit.LOCK_TEXT, 0.65) if locked else accent
@@ -1070,7 +1119,7 @@ class OperationCard:
 			edge = UiKit.AMBER
 		elif is_hovered():
 			edge = Color(UiKit.AMBER, 0.6)
-		var sb := UiKit.flat(fill, edge, 10, 1, 8)
+		var sb := MenuKit.soft(fill, edge, 10, 1, 8)
 		draw_style_box(sb, r)
 		draw_rect(Rect2(Vector2(12, 0), Vector2(40, 2)), accent)
 		var pad := 20.0

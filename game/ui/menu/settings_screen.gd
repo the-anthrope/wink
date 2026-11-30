@@ -14,12 +14,13 @@ func build() -> void:
 	menu.header(v, "Settings")
 	v.add_child(MenuKit.gap(14 if c else 30))
 	var cols := HBoxContainer.new()
-	cols.add_theme_constant_override("separation", 60)
-	cols.alignment = BoxContainer.ALIGNMENT_CENTER
+	# Both columns stand on the screen's left margin, under BACK.
+	cols.add_theme_constant_override("separation", 72)
+	cols.alignment = BoxContainer.ALIGNMENT_BEGIN
 	cols.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(cols)
-	var w := minf(420.0, (menu.inner().x - 60.0) * 0.5 - 40.0)
-	var rh := 60.0 if c else 64.0
+	var w := minf(480.0, (menu.inner().x - 72.0) * 0.5)
+	var rh := 60.0 if c else 66.0
 	var phone := OS.has_feature("mobile")
 
 	var a := _column(cols, w)
@@ -58,13 +59,15 @@ func build() -> void:
 	credits.pressed.connect(func() -> void: menu.open("credits"))
 	var camp: Array[Control] = [replay, credits]
 	b.add_child(MenuKit.ruled(camp))
-	# The one thing here that destroys something, apart below a gap.
-	b.add_child(MenuKit.gap(32))
+	# The one thing here that destroys something, in a group of its own.
+	b.add_child(MenuKit.gap(22 if c else 32))
+	b.add_child(MenuKit.section("Profile"))
+	b.add_child(MenuKit.gap(8))
 	var reset := MenuKit.SettingRow.new("Reset progress", "", 2)
 	reset.custom_minimum_size = Vector2(w, rh)
 	reset.pressed.connect(func() -> void:
 		menu.confirm("Reset progress?",
-			PackedStringArray(["Records and stars cleared. Training restarts.", "Cannot be undone."]),
+			PackedStringArray(["Records and stars cleared  ·  Training restarts", "Permanent"]),
 			"RESET PROGRESS", func() -> void:
 				menu.reset_progress()
 				if menu.sfx != null:

@@ -14,6 +14,7 @@ extends RefCounted
 const FRIEND_FILL := Color(0.5, 0.72, 0.9, 0.92)     ## Muted APP-6 friendly blue.
 const HOSTILE_FILL := Color(0.9, 0.5, 0.45, 0.92)    ## Muted APP-6 hostile red.
 const INK := Color(0.05, 0.06, 0.06, 0.95)           ## Frame and mark lines.
+const HALO := Color(0.02, 0.028, 0.032, 0.6)         ## A dark edge round a symbol, so it stands off the ground.
 
 enum { INF, ARMOUR, MECH, ANTI_ARMOUR, ARTILLERY, RECON, HQ, SUPPLY, FORT, NONE }
 
@@ -24,9 +25,10 @@ static func unit(ci: CanvasItem, c: Vector2, s: float, hostile: bool, kind: int,
 	if hostile:
 		var d := s * 0.62
 		var pts := PackedVector2Array([c + Vector2(0, -d), c + Vector2(d, 0), c + Vector2(0, d), c + Vector2(-d, 0)])
-		ci.draw_colored_polygon(pts, HOSTILE_FILL)
 		var ring := pts.duplicate()
 		ring.append(pts[0])
+		ci.draw_polyline(ring, HALO, lw + 3.5, true)
+		ci.draw_colored_polygon(pts, HOSTILE_FILL)
 		ci.draw_polyline(ring, INK, lw, true)
 		_mark(ci, c, Vector2(d * 0.62, d * 0.62), kind, lw)
 		if kind == HQ:
@@ -36,6 +38,7 @@ static func unit(ci: CanvasItem, c: Vector2, s: float, hostile: bool, kind: int,
 		return
 	var half := Vector2(s * 0.75, s * 0.5)
 	var r := Rect2(c - half, half * 2.0)
+	ci.draw_rect(r.grow(lw * 0.5 + 1.5), HALO, false, 2.5)
 	ci.draw_rect(r, FRIEND_FILL)
 	ci.draw_rect(r, INK, false, lw)
 	_mark(ci, c, half, kind, lw)
@@ -74,7 +77,7 @@ static func _mark(ci: CanvasItem, c: Vector2, half: Vector2, kind: int, lw: floa
 				pts.append(c + Vector2(x, up))
 			ci.draw_polyline(pts, INK, lw, true)
 		HQ:
-			pass
+			UiKit.draw_centered(ci, UiKit.caps(), "HQ", c, int(maxf(8.0, half.y * 1.1)), INK)
 
 
 static func _oval(ci: CanvasItem, c: Vector2, rad: Vector2, lw: float) -> void:
@@ -87,7 +90,7 @@ static func _oval(ci: CanvasItem, c: Vector2, rad: Vector2, lw: float) -> void:
 
 ## An objective: a closed, slightly irregular outline round c with its
 ## name ("OBJ HILL 412") written along its top edge.
-static func objective(ci: CanvasItem, c: Vector2, rad: Vector2, name: String, col: Color, seed_value: float = 0.0, filled: bool = false) -> Rect2:
+static func objective(ci: CanvasItem, c: Vector2, rad: Vector2, name: String, col: Color, seed_value: float = 0.0, filled: bool = false, bounds: Rect2 = Rect2()) -> Rect2:
 	var pts := PackedVector2Array()
 	for k in 37:
 		var a := TAU * float(k) / 36.0
@@ -101,8 +104,13 @@ static func objective(ci: CanvasItem, c: Vector2, rad: Vector2, name: String, co
 	var fs := 13
 	var w := f.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var at := Vector2(c.x - w * 0.5, c.y - rad.y - 8.0)
+	if bounds.size.x > 0.0:
+		# Inside the map: under the outline where there is no room over it.
+		if at.y - float(fs) - 3.0 < bounds.position.y:
+			at.y = c.y + rad.y + float(fs) + 8.0
+		at.x = clampf(at.x, bounds.position.x + 7.0, bounds.end.x - w - 7.0)
 	var box := Rect2(at - Vector2(5, fs + 1), Vector2(w + 10, fs + 7))
-	ci.draw_rect(box, Color(0.04, 0.05, 0.05, 0.82))
+	ci.draw_style_box(MenuKit.soft(Color(0.04, 0.05, 0.05, 0.86), Color(col, 0.45), 2), box)
 	ci.draw_string(f, at, name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 	return box
 
@@ -144,6 +152,21 @@ static func axis(ci: CanvasItem, pts: PackedVector2Array, width: float, col: Col
 	ci.draw_polyline(ring, col, 2.0, true)
 
 
+## A route: a fine line along pts with a dark edge and an open arrowhead,
+## the way an order shows the way in without covering the ground.
+static func route(ci: CanvasItem, pts: PackedVector2Array, col: Color, width: float = 3.0) -> void:
+	if pts.size() < 2:
+		return
+	ci.draw_polyline(pts, HALO, width + 3.0, true)
+	ci.draw_polyline(pts, col, width, true)
+	var tip := pts[pts.size() - 1]
+	var d := (tip - pts[pts.size() - 2]).normalized()
+	var nv := Vector2(-d.y, d.x)
+	var head := PackedVector2Array([tip - d * 13.0 + nv * 8.0, tip, tip - d * 13.0 - nv * 8.0])
+	ci.draw_polyline(head, HALO, width + 3.0, true)
+	ci.draw_polyline(head, col, width, true)
+
+
 ## A phase line: a line across the ground with its name at both ends.
 static func phase_line(ci: CanvasItem, a: Vector2, b: Vector2, name: String, col: Color) -> void:
 	MenuKit.dashed(ci, a, b, Color(col, 0.85), 1.6, 10.0)
@@ -151,11 +174,12 @@ static func phase_line(ci: CanvasItem, a: Vector2, b: Vector2, name: String, col
 	var label := "PL " + name
 	for k in 2:
 		var p: Vector2 = [a, b][k]
-		var w := f.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+		var w := f.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 		# The names sit just inside the line's ends.
-		var at := Vector2(p.x + 4.0 if k == 0 else p.x - w - 4.0, p.y - 6.0)
-		ci.draw_string(f, at + Vector2(1, 1), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0, 0, 0, 0.7))
-		ci.draw_string(f, at, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col)
+		# (The far end's name goes under the line, clear of marks named over it.)
+		var at := Vector2(p.x + 8.0 if k == 0 else p.x - w - 8.0, p.y - 7.0 if k == 0 else p.y + 19.0)
+		ci.draw_style_box(MenuKit.soft(Color(0.04, 0.05, 0.05, 0.72), Color(0, 0, 0, 0), 2, 0), Rect2(at - Vector2(4, 12), Vector2(w + 8, 16)))
+		ci.draw_string(f, at, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
 
 
 ## A bridge over water at q, its deck along `along`.
