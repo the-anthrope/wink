@@ -48,7 +48,7 @@ func build() -> void:
 	left.add_child(row)
 	# The map as big as the screen allows beside the key and the rail.
 	var rail := 430.0 if c else 460.0
-	var side := clampf(menu.inner().y - (118.0 if c else 190.0), 280.0, 640.0)
+	var side := clampf(menu.inner().y - (150.0 if c else 190.0), 280.0, 640.0)
 	side = minf(side, menu.inner().x - rail - (36.0 if c else 56.0) - (24.0 if c else 32.0) - 250.0)
 	row.add_child(_map_view(side))
 	var col := VBoxContainer.new()
@@ -105,9 +105,11 @@ func _legend(kind: String, text: String) -> HBoxContainer:
 	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mark.draw.connect(func() -> void:
 		if kind == "you":
-			_symbol(mark, "you", Vector2(17, 16), FOE, Vector2.DOWN, 0.8)
+			MilSym.unit(mark, Vector2(17, 16), 15.0, false, MilSym.HQ, false, false)
+		elif kind == "hq":
+			MilSym.unit(mark, Vector2(17, 16), 15.0, true, MilSym.HQ, false, false)
 		else:
-			_symbol(mark, kind, Vector2(17, 16), CROSS if kind == "crossing" or kind == "ford" else FOE, Vector2.DOWN, 0.8))
+			_symbol(mark, kind, Vector2(17, 16), CROSS if kind == "crossing" or kind == "ford" else FOE, Vector2.DOWN, 0.86))
 	h.add_child(mark)
 	var l := UiKit.label(text, 16, Color(0.76, 0.773, 0.745))
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -244,22 +246,16 @@ static func _axis(pts: Array[Vector2]) -> Vector2:
 ## A headquarters and its name, the name set at the nearer top or bottom
 ## edge of the map on a leader line, clear of the marks around it.
 func _hq(ci: Control, q: Vector2, col: Color, label: String, hostile: bool = true) -> void:
+	# The name stands beside its symbol, on the side with the room, and
+	# inside the map's frame.
 	var f := UiKit.caps()
 	var w := f.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-	var top := q.y < ci.size.y * 0.5
-	var x := clampf(q.x - w * 0.5, 8.0, ci.size.x - w - 8.0)
-	var box := Rect2(Vector2(x - 7, 10.0 if top else ci.size.y - 34.0), Vector2(w + 14, 22))
-	# Hard by the edge the name goes beside the symbol, not on top of it.
-	if absf(box.get_center().y - q.y) < 34.0:
-		var left_side := q.x > ci.size.x * 0.5
-		x = (q.x - w - 30.0) if left_side else (q.x + 30.0)
-		box = Rect2(Vector2(x - 7, q.y - 11.0), Vector2(w + 14, 22))
-		ci.draw_style_box(MenuKit.soft(Color(0.02, 0.025, 0.03, 0.88), Color(col.lightened(0.2), 0.8), 3), box)
-		ci.draw_string(f, Vector2(x, box.get_center().y + 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UiKit.INK)
-		_symbol(ci, "hq" if hostile else "you", q, col.lightened(0.1))
-		return
-	var from := Vector2(clampf(q.x, box.position.x + 4, box.end.x - 4), box.end.y if top else box.position.y)
-	ci.draw_line(from, q + Vector2(0, -11 if not top else 11), Color(1, 1, 1, 0.75), 1.2, true)
+	var bw := w + 14.0
+	var x := q.x + 24.0
+	if x + bw > ci.size.x - 10.0:
+		x = q.x - 24.0 - bw
+	var y := clampf(q.y - 11.0, 10.0, ci.size.y - 32.0)
+	var box := Rect2(Vector2(x, y), Vector2(bw, 22))
 	ci.draw_style_box(MenuKit.soft(Color(0.02, 0.025, 0.03, 0.88), Color(col.lightened(0.2), 0.8), 3), box)
-	ci.draw_string(f, Vector2(x, box.get_center().y + 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UiKit.INK)
+	ci.draw_string(f, Vector2(x + 7.0, box.get_center().y + 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UiKit.INK)
 	_symbol(ci, "hq" if hostile else "you", q, col.lightened(0.1))

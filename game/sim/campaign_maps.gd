@@ -255,8 +255,8 @@ static func _t1() -> Draft:
 ## Brenn quarry, the Iron Gate in the Tarn gorge and the Keep on the heights.
 ## PROVINCE_SPOTS gives each level's place on it, in cells.
 const PROVINCE_SPOTS := {
-	"t1": Vector2i(11, 76), "t2": Vector2i(31, 65), "m1": Vector2i(41, 74), "m2": Vector2i(45, 60),
-	"m3": Vector2i(63, 38), "m4": Vector2i(91, 30), "m5": Vector2i(84, 42), "m6": Vector2i(50, 20), "m7": Vector2i(63, 8),
+	"t1": Vector2i(10, 75), "t2": Vector2i(29, 66), "m1": Vector2i(50, 75), "m2": Vector2i(47, 57),
+	"m3": Vector2i(63, 38), "m4": Vector2i(91, 33), "m5": Vector2i(84, 46), "m6": Vector2i(50, 18), "m7": Vector2i(66, 11),
 }
 
 

@@ -18,6 +18,8 @@ const RIGHT := ["t1", "m1"]
 var _map: OpMap
 var _dossier: VBoxContainer
 var _sel: int = 0
+var _rail: Control
+var _rail_h: float = 0.0
 
 
 func build() -> void:
@@ -27,7 +29,7 @@ func build() -> void:
 	# The record so far, at the right end of the header.
 	var figs := HBoxContainer.new()
 	figs.add_theme_constant_override("separation", 28)
-	figs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	figs.size_flags_vertical = Control.SIZE_SHRINK_END
 	figs.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.add_child(figs)
 	figs.add_child(MenuKit.figure("Won", "%d / %d" % [menu.won_count(), Campaign.LEVELS.size()], UiKit.INK, 24))
@@ -50,9 +52,20 @@ func build() -> void:
 	fit.stretch_mode = AspectRatioContainer.STRETCH_FIT
 	fit.alignment_horizontal = AspectRatioContainer.ALIGNMENT_BEGIN
 	fit.alignment_vertical = AspectRatioContainer.ALIGNMENT_BEGIN
-	fit.custom_minimum_size.x = map_w
+	fit.custom_minimum_size = Vector2(map_w, map_w * 84.0 / 112.0)
 	fit.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	fit.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	fit.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	var settle := func() -> void:
+		var room := body.size
+		if room.y < 50.0:
+			return
+		var mw := floorf(minf(room.y * 112.0 / 84.0, room.x - (400.0 if c else 430.0) - gutter))
+		if absf(mw - fit.custom_minimum_size.x) > 1.0 or absf(_rail_h - mw * 84.0 / 112.0) > 1.0:
+			_rail_h = floorf(mw * 84.0 / 112.0)
+			fit.custom_minimum_size = Vector2(mw, _rail_h)
+			if _rail != null:
+				_rail.custom_minimum_size.y = _rail_h
+	body.resized.connect(settle)
 	fit.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	body.add_child(fit)
 	_map = OpMap.new()
@@ -75,9 +88,11 @@ func build() -> void:
 	rail.add_theme_stylebox_override("panel", rsb)
 	rail.custom_minimum_size.x = 400 if c else 430
 	rail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rail.custom_minimum_size.y = minf(body_h, map_w * 84.0 / 112.0)
+	_rail_h = floorf(map_w * 84.0 / 112.0)
+	rail.custom_minimum_size.y = _rail_h
 	rail.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	body.add_child(rail)
+	_rail = rail
 	_dossier = VBoxContainer.new()
 	_dossier.add_theme_constant_override("separation", 0)
 	_dossier.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -161,16 +176,16 @@ func _select(i: int, sound: bool = true) -> void:
 	_dossier.add_child(MenuKit.rule())
 	_dossier.add_child(MenuKit.gap(8))
 	var rec := GridContainer.new()
-	rec.columns = 4 if not c else 2
+	rec.columns = 2
 	rec.add_theme_constant_override("h_separation", 22)
 	rec.add_theme_constant_override("v_separation", 6)
 	rec.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_dossier.add_child(rec)
 	var fs := 24
-	var quiet := Color(0.5, 0.53, 0.54)
+	var quiet := Color(0.6, 0.63, 0.65)
 	var cells: Array[Control] = [
 		MenuKit.figure("Best time", Campaign.clock(int(b.get("time", 0))) if won else "–:––", UiKit.INK if won else quiet, fs),
-		MenuKit.figure("Score", UiKit.money(int(b.get("score", 0))) if won else "–", UiKit.INK if won else quiet, fs)]
+		MenuKit.figure("Score", UiKit.money(int(b.get("score", 0))) if won else "– –", UiKit.INK if won else quiet, fs)]
 	var stars_cell := VBoxContainer.new()
 	stars_cell.add_theme_constant_override("separation", 3)
 	stars_cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -278,8 +293,8 @@ class OpMap:
 
 	const CELLS := Vector2(112, 84)
 	const OFF_WHITE := Color(0.9, 0.9, 0.86)
-	const LOCKED := Color(0.62, 0.65, 0.64)
-	const AXIS := Color(0.86, 0.84, 0.77, 0.34)
+	const LOCKED := Color(0.63, 0.655, 0.647)
+	const AXIS := Color(0.86, 0.84, 0.77, 0.2)
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_STOP
@@ -350,7 +365,7 @@ class OpMap:
 		draw_rect(r, Color(0.07, 0.085, 0.09, 0.9))
 		var f := _frame()
 		if _pic != null:
-			draw_texture_rect(_pic, f, false, Color(0.72, 0.76, 0.76))
+			draw_texture_rect(_pic, f, false, Color(0.84, 0.87, 0.86))
 		# A fine grid over the ground, as on a printed map.
 		for g in range(1, 8):
 			var t := float(g) / 8.0
@@ -361,27 +376,27 @@ class OpMap:
 		if states.size() < n:
 			return
 		# Phase lines where the operation crosses the Askel and meets the Tarn.
-		MilSym.phase_line(self, cell(Vector2(1, 62)), cell(Vector2(110, 58)), "ASKEL", Color(0.8, 0.85, 0.88))
-		MilSym.phase_line(self, cell(Vector2(1, 27)), cell(Vector2(110, 25)), "TARN", Color(0.8, 0.85, 0.88))
+		_phase(cell(Vector2(1, 64)), cell(Vector2(110, 60)), "ASKEL")
+		_phase(cell(Vector2(1, 28)), cell(Vector2(110, 26)), "TARN")
 		# The main effort, firebase to Keep.
 		var axis_pts := PackedVector2Array()
-		for c: Vector2 in [Vector2(22, 62), Vector2(31, 52), Vector2(40, 42), Vector2(44, 32), Vector2(48, 22), Vector2(56, 13)]:
+		for c: Vector2 in [Vector2(16, 60), Vector2(24, 50), Vector2(31, 40), Vector2(36, 30), Vector2(41, 20), Vector2(50, 9)]:
 			axis_pts.append(cell(c))
 		# Quiet, under the way and the marks: it is the plan, not the next step.
 		var axis_line := _smooth(axis_pts)
-		draw_polyline(axis_line, AXIS, 2.0, true)
+		draw_polyline(axis_line, AXIS, 6.0, true)
 		var tip := axis_line[axis_line.size() - 1]
 		var along := (tip - axis_line[axis_line.size() - 3]).normalized()
 		var across := Vector2(-along.y, along.x)
-		draw_polyline(PackedVector2Array([tip - along * 14.0 + across * 8.0, tip, tip - along * 14.0 - across * 8.0]), AXIS, 2.0, true)
+		draw_colored_polygon(PackedVector2Array([tip - along * 4.0 + across * 13.0, tip + along * 18.0, tip - along * 4.0 - across * 13.0]), AXIS)
 		# The way in play order: walked off-white, the next leg amber, the rest steel.
 		var rad := _rad()
 		for i in range(1, n):
 			var a := spot(i - 1)
 			var b := spot(i)
 			var d := (b - a).normalized()
-			a += d * (rad + 4.0)
-			b -= d * (rad + 4.0)
+			a += d * (rad + 12.0)
+			b -= d * (rad + 12.0)
 			if states[i] == 2:
 				draw_line(a, b, Color(OFF_WHITE, 0.85), 2.5, true)
 			elif states[i] == 1:
@@ -410,7 +425,7 @@ class OpMap:
 		var pulse := 0.0
 		if i == next:
 			pulse = 0.5 + 0.5 * sin(_t * 3.0)
-			draw_arc(p, rad * (1.25 + 0.15 * pulse), 0.0, TAU, 40, Color(col, 0.3 + 0.3 * (1.0 - pulse)), 2.0, true)
+			draw_arc(p, rad * (1.3 + 0.1 * pulse), 0.0, TAU, 40, Color(col, 0.45 + 0.35 * (1.0 - pulse)), 2.0, true)
 		if i == _press:
 			draw_circle(p, rad + 8.0, Color(1, 1, 1, 0.1))
 		var pts := PackedVector2Array()
@@ -440,33 +455,57 @@ class OpMap:
 		var lw := lf.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, ls).x
 		var below := BELOW.has(id)
 		var right := RIGHT.has(id)
-		var star_h := 18.0 if st == 2 else 0.0
+		var star_h := 22.0 if st == 2 else 0.0
 		var tag := "NEXT" if i == next else ""
 		var bh := ls + 8.0 + ((ls + 1.0) if tag != "" else 0.0)
-		var box := Rect2(Vector2(p.x - lw * 0.5 - 6.0, p.y - rad * 0.82 - 9.0 - bh), Vector2(lw + 12.0, bh))
+		var clear := rad * 1.3 + 8.0 if (i == next or i == selected) else rad * 0.82 + 10.0
+		var box := Rect2(Vector2(p.x - lw * 0.5 - 6.0, p.y - clear - bh), Vector2(lw + 12.0, bh))
 		if below:
-			box.position.y = p.y + rad * 0.82 + 9.0 + star_h
+			box.position.y = p.y + maxf(clear, rad * 0.82 + 10.0 + star_h)
 		if right:
 			box.position = Vector2(p.x + rad + 12.0, p.y - bh * 0.5)
 		var fr := _frame().grow(-6.0)
 		box.position.x = clampf(box.position.x, fr.position.x, fr.end.x - box.size.x)
 		box.position.y = clampf(box.position.y, fr.position.y, fr.end.y - box.size.y)
-		draw_style_box(MenuKit.soft(Color(0.03, 0.04, 0.045, 0.8), Color(col, 0.4) if st > 0 else Color(1, 1, 1, 0.14), 2), box)
+		var plate_a := 0.86 if i == selected else (0.72 if st > 0 else 0.48)
+		var plate_edge := Color(col, 0.6) if i == selected else (Color(1, 1, 1, 0.16) if st > 0 else Color(0, 0, 0, 0))
+		draw_style_box(MenuKit.soft(Color(0.03, 0.04, 0.045, plate_a), plate_edge, 2), box)
 		var ty := box.position.y + ls + 2.0
-		draw_string(lf, Vector2(box.position.x + 6.0, ty), name, HORIZONTAL_ALIGNMENT_LEFT, -1, ls, Color.WHITE if i == selected else (OFF_WHITE if st > 0 else LOCKED))
+		draw_string(lf, Vector2(box.position.x + 6.0, ty), name, HORIZONTAL_ALIGNMENT_LEFT, -1, ls, Color.WHITE if i == selected else (Color(OFF_WHITE, 0.9) if st > 0 else LOCKED))
 		if tag != "":
 			var tw := lf.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 			draw_string(lf, Vector2(box.position.x + (box.size.x - tw) * 0.5, ty + ls + 1.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, UiKit.AMBER)
 		if st == 2:
+			# On a small dark pill, so they read over road and grass alike.
+			var sy := p.y + rad * 0.82 + 14.0
+			draw_style_box(MenuKit.soft(Color(0.03, 0.04, 0.045, 0.78), Color(0, 0, 0, 0), 3, 0), Rect2(Vector2(p.x - 30.0, sy - 9.0), Vector2(60.0, 18.0)))
 			for k in 3:
-				MenuKit.star(self, Vector2(p.x - 15.0 + 15.0 * k, p.y + rad * 0.82 + 11.0), 5.5, OFF_WHITE if k < stars[i] else Color(0.5, 0.55, 0.57), k < stars[i])
-		if i == selected:
-			var s2 := rad + 9.0
-			for q: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
-				var c := p + q * s2
-				draw_line(c, c - Vector2(q.x * 8.0, 0), Color.WHITE, 2.0)
-				draw_line(c, c - Vector2(0, q.y * 8.0), Color.WHITE, 2.0)
+				MenuKit.star(self, Vector2(p.x - 18.0 + 18.0 * k, sy), 6.5, OFF_WHITE if k < stars[i] else Color(0.55, 0.6, 0.63), k < stars[i])
+		if i == selected and i != next:
+			draw_arc(p, rad * 1.3, 0.0, TAU, 40, Color(1, 1, 1, 0.85), 1.6, true)
 		return box
+
+	## A phase line that breaks round the objectives and their name plates
+	## (as last drawn), its name at each end.
+	func _phase(a: Vector2, b: Vector2, name: String) -> void:
+		var col := Color(0.8, 0.85, 0.88)
+		var d := b - a
+		var steps := int(d.length() / 8.0)
+		var rad := _rad()
+		for k in steps:
+			if k % 2 == 1:
+				continue
+			var q0 := a + d * (float(k) / float(steps))
+			var q1 := a + d * (float(k + 1) / float(steps))
+			var mid := (q0 + q1) * 0.5
+			var hidden := false
+			for i in Campaign.LEVELS.size():
+				if spot(i).distance_to(mid) < rad + 14.0 or (i < _labels.size() and _labels[i].grow(7.0).has_point(mid)):
+					hidden = true
+					break
+			if not hidden:
+				draw_line(q0, q1, Color(col, 0.8), 1.6, true)
+		MilSym.phase_line(self, a, b, name, col, false)
 
 	## A polyline through the points with its corners rounded.
 	static func _smooth(p: PackedVector2Array) -> PackedVector2Array:

@@ -10,7 +10,7 @@ extends RefCounted
 const GLASS := Color(0.06, 0.072, 0.08, 0.3)
 const TICK := Color(0.55, 0.62, 0.65, 0.7)        ## Section strokes and map corners: muted steel.
 const PICK_ON := Color(0.945, 0.941, 0.898)       ## A chosen option's lettering.
-const PICK_OFF := Color(0.745, 0.757, 0.737)       ## An enabled option not chosen (not dim: it is not disabled).
+const PICK_OFF := Color(0.725, 0.737, 0.714)       ## An enabled option not chosen (not dim: it is not disabled).
 const GLASS_EDGE := Color(1, 1, 1, 0.1)
 const CARD := Color(0.058, 0.068, 0.074, 0.94)
 const CARD_NEXT := Color(0.1, 0.098, 0.088, 0.96)
@@ -257,8 +257,8 @@ static func emblem(ci: CanvasItem, c: Vector2, rad: float, party: int, lit: bool
 	var disc := team.lerp(Color(0.3, 0.32, 0.33), 0.3).darkened(0.15)
 	var mark := UiKit.INK
 	if not lit:
-		disc = disc.lerp(Color(0.26, 0.28, 0.29), 0.55)
-		mark = Color(UiKit.INK, 0.6)
+		disc = disc.lerp(Color(0.26, 0.28, 0.29), 0.35)
+		mark = Color(UiKit.INK, 0.78)
 	ci.draw_circle(c, rad, disc, true, -1.0, true)
 	ci.draw_arc(c, rad - 2.2, 0.0, TAU, 40, Color(mark, mark.a * 0.75), 1.2, true)
 	var points := 4 if party == 0 else 5
@@ -613,10 +613,10 @@ class MenuItem:
 			draw_rect(Rect2(Vector2(-20, size.y * 0.5 - size.y * 0.25), Vector2(4, size.y * 0.5)), UiKit.AMBER.lightened(0.3))
 		var x := 0.0
 		var f := UiKit.bold_wide()
-		var fs := 20 if quiet else 31
-		var col := Color(0.839, 0.835, 0.788).lerp(Color(0.953, 0.945, 0.894), e)
+		var fs := 21 if quiet else int(round(lerpf(28.0, 33.0, e)))
+		var col := Color(0.745, 0.737, 0.7).lerp(Color(0.957, 0.945, 0.918), e)
 		if quiet:
-			col = Color(0.62, 0.64, 0.62).lerp(Color(0.953, 0.945, 0.894), e)
+			col = Color(0.72, 0.725, 0.69).lerp(Color(0.957, 0.945, 0.918), e)
 		var cap_h := fs * 0.7
 		if sub != "":
 			var block := cap_h + 24.0
@@ -797,8 +797,8 @@ class TextAction:
 
 	func _draw() -> void:
 		var f := UiKit.bold_wide()
-		var fs := 16 if small else 18
-		var c := UiKit.AMBER if is_pressed() else (Color(0.788, 0.788, 0.737) if small and not is_hovered() else col)
+		var fs := 17 if small else 18
+		var c := UiKit.AMBER if is_pressed() else (Color(0.84, 0.83, 0.8) if small and not is_hovered() else col)
 		if small and (is_hovered() or is_pressed()):
 			draw_rect(Rect2(Vector2(-8, 4), Vector2(size.x + 8, size.y - 8)), Color(1, 1, 1, 0.05))
 		var w := f.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
@@ -834,7 +834,8 @@ class Segment:
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
 		if chosen:
-			# The chosen part: full lettering and a fine line under it, no slab.
+			# The chosen part: a faint lift, full lettering and a fine line under it.
+			draw_rect(r.grow(-2.0), Color(1, 1, 1, 0.06))
 			draw_rect(Rect2(Vector2(16, size.y - 5.0), Vector2(size.x - 32, 2)), MenuKit.PICK_ON)
 		elif is_pressed():
 			draw_rect(r.grow(-1.0), Color(1.0, 0.72, 0.2, 0.18))
@@ -906,22 +907,24 @@ class SettingRow:
 		elif kind == 0:
 			# A two-part switch, OFF and ON: the part in force is a lit key that
 			# slides across; the other stays readable beside it.
+			# In the pickers' manner, the same for OFF and for ON: a recessed
+			# track, the part in force lifted on a graphite key with a fine
+			# line under it, the other left readable beside it.
 			var k := ease(clampf(_k, 0.0, 1.0), -2.0)
-			var tr := Rect2(Vector2(size.x - 4 - 124, size.y * 0.5 - 20), Vector2(124, 40))
-			draw_style_box(MenuKit.soft(Color(0.07, 0.082, 0.09, 0.92), Color(0.3, 0.33, 0.35), 3), tr)
+			var th := minf(52.0, size.y - 8.0)
+			var tr := Rect2(Vector2(size.x - 4 - 132, (size.y - th) * 0.5), Vector2(132, th))
+			draw_style_box(MenuKit.soft(Color(0.055, 0.063, 0.07, 0.9), Color(0.22, 0.24, 0.255), 3), tr)
 			var half := (tr.size.x - 6.0) * 0.5
 			var key := Rect2(Vector2(tr.position.x + 3.0 + half * k, tr.position.y + 3.0), Vector2(half, tr.size.y - 6.0))
-			draw_style_box(MenuKit.soft(Color(0.33, 0.36, 0.37).lerp(MenuKit.PICK_ON, k), Color(0, 0, 0, 0), 2, 0), key)
+			draw_style_box(MenuKit.soft(Color(0.2, 0.225, 0.24), Color(0, 0, 0, 0), 2, 0), key)
+			draw_rect(Rect2(Vector2(key.position.x + 8.0, key.end.y - 4.0), Vector2(key.size.x - 16.0, 2.0)), MenuKit.PICK_ON)
 			var cf := UiKit.caps()
 			for part in 2:
 				var word := "OFF" if part == 0 else "ON"
 				var lit := (part == 1) == on
-				var ww := cf.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+				var ww := cf.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 				var cx := tr.position.x + 3.0 + half * (float(part) + 0.5)
-				var wc := Color(0.66, 0.68, 0.67)
-				if lit:
-					wc = UiKit.DARK_TEXT if on else MenuKit.PICK_ON
-				MenuKit.text_mid(self, cf, word, cx - ww * 0.5, size.y * 0.5, 15, wc)
+				MenuKit.text_mid(self, cf, word, cx - ww * 0.5, size.y * 0.5, 16, MenuKit.PICK_ON if lit else Color(0.6, 0.62, 0.61))
 		else:
 			MenuKit.chevron(self, Vector2(size.x - 12, size.y * 0.5), 12.0, MenuKit.CORAL if kind == 2 else chevron_col, 1.0, 2.4)
 

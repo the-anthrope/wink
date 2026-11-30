@@ -19,7 +19,7 @@ func build() -> void:
 	cols.alignment = BoxContainer.ALIGNMENT_BEGIN
 	cols.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(cols)
-	var w := minf(480.0, (menu.inner().x - 72.0) * 0.5)
+	var w := floorf((menu.inner().x - 72.0) * 0.5)
 	var rh := 60.0 if c else 66.0
 	var phone := OS.has_feature("mobile")
 
@@ -28,7 +28,7 @@ func build() -> void:
 	a.add_child(MenuKit.gap(8))
 	var audio: Array[Control] = [_toggle("Sound", "", "sound", w, rh), _toggle("Music", "", "music", w, rh)]
 	a.add_child(MenuKit.ruled(audio))
-	a.add_child(MenuKit.gap(22 if c else 32))
+	a.add_child(MenuKit.gap(28 if c else 46))
 	a.add_child(MenuKit.section("Device"))
 	a.add_child(MenuKit.gap(8))
 	# A computer has no vibration but has a window: its first row is full screen.
@@ -51,7 +51,7 @@ func build() -> void:
 	b.add_child(MenuKit.gap(8))
 	var replay := MenuKit.SettingRow.new("Replay training", "", 1)
 	replay.custom_minimum_size = Vector2(w, rh)
-	replay.chevron_col = UiKit.STEEL
+	replay.chevron_col = UiKit.DIM
 	replay.pressed.connect(func() -> void: menu.replace(["campaign", String(Campaign.LEVELS[0]["id"])]))
 	var credits := MenuKit.SettingRow.new("Credits", "", 1)
 	credits.custom_minimum_size = Vector2(w, rh)
@@ -60,14 +60,14 @@ func build() -> void:
 	var camp: Array[Control] = [replay, credits]
 	b.add_child(MenuKit.ruled(camp))
 	# The one thing here that destroys something, in a group of its own.
-	b.add_child(MenuKit.gap(22 if c else 32))
+	b.add_child(MenuKit.gap(28 if c else 46))
 	b.add_child(MenuKit.section("Profile"))
 	b.add_child(MenuKit.gap(8))
 	var reset := MenuKit.SettingRow.new("Reset progress", "", 2)
 	reset.custom_minimum_size = Vector2(w, rh)
 	reset.pressed.connect(func() -> void:
 		menu.confirm("Reset progress?",
-			PackedStringArray(["Records and stars cleared  ·  Training restarts", "Permanent"]),
+			PackedStringArray(["Clears records and stars  ·  Restarts training", "Cannot be undone"]),
 			"RESET PROGRESS", func() -> void:
 				menu.reset_progress()
 				if menu.sfx != null:

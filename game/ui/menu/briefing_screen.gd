@@ -59,10 +59,10 @@ func build() -> void:
 	left.add_child(row)
 	# The same square viewport for every mission, as big as the screen
 	# allows beside the objectives and the rail.
-	var obj_w := 250.0 if c else 300.0
+	var obj_w := 250.0 if c else 262.0
 	var rail_w := 430.0 if c else 460.0
 	var side := minf(menu.inner().x - rail_w - (36.0 if c else 56.0) - obj_w - (24.0 if c else 28.0), menu.inner().y - (215.0 if c else 250.0))
-	side = clampf(side, 220.0, 360.0)
+	side = clampf(side, 220.0, 470.0)
 	row.add_child(_recon(id, Vector2(side, side), accent))
 	var objs := VBoxContainer.new()
 	objs.add_theme_constant_override("separation", 0)
@@ -79,6 +79,7 @@ func build() -> void:
 		var ol := ob.get_child(1) as Label
 		ol.add_theme_font_override("font", UiKit.semi())
 		ol.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		ol.add_theme_constant_override("line_spacing", 0)
 		ol.custom_minimum_size.x = obj_w - 30.0
 		ol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -152,44 +153,67 @@ func _recon(id: String, room: Vector2, accent: Color) -> Control:
 			marks.append([rank, marks.size(), c, kind, t != Tables.B_BUNKER and t != Tables.B_TURRET and t != Tables.B_TOWER])
 		marks.sort_custom(func(p: Array, q: Array) -> bool:
 			return int(p[0]) < int(q[0]) or (int(p[0]) == int(q[0]) and int(p[1]) < int(q[1])))
+		# The objective first: its outline and its name plate are ground the
+		# other marks keep off.
+		var has_goal := md.starts.size() >= 2
+		var you := Vector2.ZERO
+		var goal := Vector2.ZERO
+		var r0 := 24.0
+		var plate := Rect2()
+		var frame := Rect2(Vector2.ZERO, over.size)
+		if has_goal:
+			you = (Vector2(md.starts[0]) + Vector2(0.5, 0.5)) * k
+			goal = (Vector2(md.starts[1]) + Vector2(0.5, 0.5)) * k
+			r0 = clampf(minf(minf(goal.x, over.size.x - goal.x), minf(goal.y, over.size.y - goal.y)) - 5.0, 14.0, 26.0)
+			plate = MilSym.objective_plate(goal, Vector2(r0, r0 * 0.8), obj_name, frame)
+		var keep_off := plate.grow(13.0)
+		var gap := 26.0
 		var set_down: Array[Vector2] = []
 		for mk: Array in marks:
 			var true_at: Vector2 = mk[2]
 			var at := true_at
-			for go_round in 8:
+			for go_round in 10:
 				var clear := true
 				for q: Vector2 in set_down:
 					var d := at - q
-					if d.length() < 21.0:
+					if d.length() < gap:
 						var away := d.normalized() if d.length() > 0.5 else Vector2.from_angle(float(set_down.size()) * 2.4)
-						at = q + away * 21.0
+						at = q + away * gap
 						clear = false
+				if has_goal and keep_off.has_point(at):
+					# Out of the name plate by its nearest side.
+					var out_y := keep_off.position.y - 1.0 if at.y - keep_off.position.y < keep_off.end.y - at.y else keep_off.end.y + 1.0
+					var out_x := keep_off.position.x - 1.0 if at.x - keep_off.position.x < keep_off.end.x - at.x else keep_off.end.x + 1.0
+					if absf(out_y - at.y) <= absf(out_x - at.x):
+						at.y = out_y
+					else:
+						at.x = out_x
+					clear = false
+				var held := at.clamp(Vector2(18, 18), over.size - Vector2(18, 18))
+				if held != at:
+					at = held
+					clear = false
 				if clear:
 					break
-			at = at.clamp(Vector2(12, 12), over.size - Vector2(12, 12))
 			if at.distance_to(true_at) > 4.0:
-				over.draw_line(true_at, at, Color(0.95, 0.6, 0.55, 0.8), 1.0, true)
-				over.draw_circle(true_at, 2.0, Color(0.95, 0.6, 0.55, 0.9), true, -1.0, true)
+				over.draw_line(true_at, at, Color(0.02, 0.028, 0.032, 0.5), 2.6, true)
+				over.draw_line(true_at, at, Color(0.95, 0.62, 0.57, 0.9), 1.0, true)
+				over.draw_circle(true_at, 2.2, Color(0.95, 0.62, 0.57, 0.95), true, -1.0, true)
 			MilSym.unit(over, at, 15.0, true, int(mk[3]), bool(mk[4]))
 			set_down.append(at)
-		if md.starts.size() >= 2:
-			var you := (Vector2(md.starts[0]) + Vector2(0.5, 0.5)) * k
-			var goal := (Vector2(md.starts[1]) + Vector2(0.5, 0.5)) * k
-			# The main effort: an axis from the start to the objective.
+		if has_goal:
+			# The way in: a fine line from the start that stops short of the
+			# objective's outline and its name.
 			var mid := (you + goal) * 0.5 + Vector2(-(goal - you).y, (goal - you).x).normalized() * (you.distance_to(goal) * 0.12)
-			var pts := PackedVector2Array()
-			for q in 13:
-				var t2 := float(q) / 12.0
-				pts.append(you.lerp(mid, t2).lerp(mid.lerp(goal, t2), t2))
-			# The outline stays inside the frame, and its name with it.
-			var r0 := clampf(minf(minf(goal.x, over.size.x - goal.x), minf(goal.y, over.size.y - goal.y)) - 5.0, 14.0, 28.0)
 			var trimmed := PackedVector2Array()
-			for q in pts:
-				if q.distance_to(you) > 18.0 and q.distance_to(goal) > r0 + 14.0:
-					trimmed.append(q)
-			MilSym.route(over, trimmed, Color(0.62, 0.8, 0.94), 3.0)
-			MilSym.objective(over, goal, Vector2(r0, r0 * 0.8), obj_name, MenuKit.PICK_ON, float(id.hash() % 7), false, Rect2(Vector2.ZERO, over.size))
-			MilSym.unit(over, you, 17.0, false, MilSym.HQ))
+			for q in 25:
+				var t2 := float(q) / 24.0
+				var pt := you.lerp(mid, t2).lerp(mid.lerp(goal, t2), t2)
+				if pt.distance_to(you) > 20.0 and pt.distance_to(goal) > r0 + 12.0 and not plate.grow(10.0).has_point(pt):
+					trimmed.append(pt)
+			MilSym.route(over, trimmed, Color(0.62, 0.8, 0.94), 2.0)
+			MilSym.objective(over, goal, Vector2(r0, r0 * 0.8), obj_name, MenuKit.PICK_ON, float(id.hash() % 7), false, frame)
+			MilSym.unit(over, you, 15.0, false, MilSym.HQ))
 	view.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	return view
 
@@ -258,7 +282,7 @@ func _key(kind: int, hostile: bool, text: String) -> HBoxContainer:
 	var mark := Control.new()
 	mark.custom_minimum_size = Vector2(34, 30)
 	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mark.draw.connect(func() -> void: MilSym.unit(mark, Vector2(17, 15), 14.0, hostile, kind, hostile and kind != MilSym.FORT and kind != MilSym.HQ))
+	mark.draw.connect(func() -> void: MilSym.unit(mark, Vector2(17, 15), 15.0, hostile, kind, hostile and kind != MilSym.FORT and kind != MilSym.HQ, false))
 	h.add_child(mark)
 	var l := UiKit.label(text, 16, Color(0.76, 0.773, 0.745))
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER

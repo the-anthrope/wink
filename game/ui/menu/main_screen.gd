@@ -80,15 +80,15 @@ func build() -> void:
 			brief.small = true
 			brief.bare = true
 			var pad := MarginContainer.new()
-			pad.add_theme_constant_override("margin_top", -12)
-			pad.add_theme_constant_override("margin_bottom", -6)
+			pad.add_theme_constant_override("margin_top", -6)
+			pad.add_theme_constant_override("margin_bottom", -2)
 			pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			pad.add_child(brief)
 			list.add_child(pad)
 			brief.pressed.connect(func() -> void: menu.open("campaign", ["briefing", saved_id]))
 			var after := ColorRect.new()
-			after.color = Color(0.92, 0.91, 0.88, 0.16)
-			after.custom_minimum_size = Vector2(260, 1)
+			after.color = Color(0.94, 0.925, 0.89, 0.24)
+			after.custom_minimum_size = Vector2(320, 1)
 			after.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 			after.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			list.add_child(after)
@@ -144,7 +144,7 @@ func _campaign_line() -> String:
 ## column on the left is kept for ways to play); the version small in the
 ## bottom right, clear of it.
 func _build_corner_marks(c: bool, p: Vector4) -> void:
-	var right := (40.0 if c else 52.0) + p.z
+	var right := (56.0 if c else 76.0) + p.z
 	var top := (16.0 if c else 24.0) + p.y
 	# A little shade in the corner, so the cog reads over sunlit ground.
 	var ink := Color(0.012, 0.016, 0.02)
@@ -162,8 +162,15 @@ func _build_corner_marks(c: bool, p: Vector4) -> void:
 	cog.offset_bottom = top + cog.custom_minimum_size.y
 	cog.pressed.connect(func() -> void: menu.open("settings"))
 	add_child(cog)
-	var ver := UiKit.label("v%s" % String(ProjectSettings.get_setting("application/config/version", "")), 14, Color(0.69, 0.71, 0.68))
-	UiKit.lift(ver, 0.9)
+	# The same shade under the version, in the opposite corner.
+	var low := UiKit.gradient(PackedFloat32Array([0.0, 1.0]), PackedColorArray([Color(ink, 0.5), Color(ink, 0.0)]), Vector2(1, 1), Vector2(0.3, 0.2), true)
+	low.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	low.offset_left = -240.0 - p.z
+	low.offset_top = -120.0 - p.w
+	low.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(low)
+	var ver := UiKit.label("v%s" % String(ProjectSettings.get_setting("application/config/version", "")), 14, Color(0.72, 0.71, 0.68))
+	UiKit.lift(ver, 0.3)
 	ver.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	ver.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	ver.grow_vertical = Control.GROW_DIRECTION_BEGIN

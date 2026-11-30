@@ -20,29 +20,32 @@ enum { INF, ARMOUR, MECH, ANTI_ARMOUR, ARTILLERY, RECON, HQ, SUPPLY, FORT, NONE 
 
 
 ## One unit or position symbol centred on c, s pixels tall.
-static func unit(ci: CanvasItem, c: Vector2, s: float, hostile: bool, kind: int, installation: bool = false) -> void:
+static func unit(ci: CanvasItem, c: Vector2, s: float, hostile: bool, kind: int, installation: bool = false, staff: bool = true) -> void:
+	# A headquarters is drawn a size up: it is the one that matters most.
+	if kind == HQ:
+		s *= 1.22
 	var lw := maxf(1.4, s * 0.075)
 	if hostile:
 		var d := s * 0.62
 		var pts := PackedVector2Array([c + Vector2(0, -d), c + Vector2(d, 0), c + Vector2(0, d), c + Vector2(-d, 0)])
 		var ring := pts.duplicate()
 		ring.append(pts[0])
-		ci.draw_polyline(ring, HALO, lw + 3.5, true)
+		ci.draw_polyline(ring, HALO, lw + 2.2, true)
 		ci.draw_colored_polygon(pts, HOSTILE_FILL)
 		ci.draw_polyline(ring, INK, lw, true)
 		_mark(ci, c, Vector2(d * 0.62, d * 0.62), kind, lw)
-		if kind == HQ:
+		if kind == HQ and staff:
 			ci.draw_line(c + Vector2(-d, 0), c + Vector2(-d, d * 1.5), INK, lw, true)
 		if installation:
 			ci.draw_rect(Rect2(c + Vector2(-d * 0.3, -d - s * 0.16), Vector2(d * 0.6, s * 0.16)), INK)
 		return
 	var half := Vector2(s * 0.75, s * 0.5)
 	var r := Rect2(c - half, half * 2.0)
-	ci.draw_rect(r.grow(lw * 0.5 + 1.5), HALO, false, 2.5)
+	ci.draw_rect(r.grow(lw * 0.5 + 1.0), HALO, false, 1.6)
 	ci.draw_rect(r, FRIEND_FILL)
 	ci.draw_rect(r, INK, false, lw)
 	_mark(ci, c, half, kind, lw)
-	if kind == HQ:
+	if kind == HQ and staff:
 		ci.draw_line(r.position + Vector2(0, r.size.y), r.position + Vector2(0, r.size.y + s * 0.75), INK, lw, true)
 	if installation:
 		ci.draw_rect(Rect2(c + Vector2(-half.x * 0.3, -half.y - s * 0.16), Vector2(half.x * 0.6, s * 0.16)), INK)
@@ -77,7 +80,10 @@ static func _mark(ci: CanvasItem, c: Vector2, half: Vector2, kind: int, lw: floa
 				pts.append(c + Vector2(x, up))
 			ci.draw_polyline(pts, INK, lw, true)
 		HQ:
-			UiKit.draw_centered(ci, UiKit.caps(), "HQ", c, int(maxf(8.0, half.y * 1.1)), INK)
+			# Light on dark, so it reads at a key's size.
+			var hs := int(maxf(8.0, half.y * 1.15))
+			UiKit.draw_centered(ci, UiKit.caps(), "HQ", c + Vector2(0.7, 0.7), hs, Color(0, 0, 0, 0.55))
+			UiKit.draw_centered(ci, UiKit.caps(), "HQ", c, hs, Color(0.06, 0.07, 0.07))
 
 
 static func _oval(ci: CanvasItem, c: Vector2, rad: Vector2, lw: float) -> void:
@@ -98,21 +104,28 @@ static func objective(ci: CanvasItem, c: Vector2, rad: Vector2, name: String, co
 		pts.append(c + Vector2(cos(a) * rad.x, sin(a) * rad.y) * wob)
 	if filled:
 		ci.draw_colored_polygon(pts, Color(col, 0.16))
-	ci.draw_polyline(pts, Color(0, 0, 0, 0.45), 4.0, true)
-	ci.draw_polyline(pts, col, 2.0, true)
+	ci.draw_polyline(pts, Color(0, 0, 0, 0.4), 3.2, true)
+	ci.draw_polyline(pts, col, 1.8, true)
 	var f := UiKit.caps()
 	var fs := 13
-	var w := f.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var at := Vector2(c.x - w * 0.5, c.y - rad.y - 8.0)
-	if bounds.size.x > 0.0:
-		# Inside the map: under the outline where there is no room over it.
-		if at.y - float(fs) - 3.0 < bounds.position.y:
-			at.y = c.y + rad.y + float(fs) + 8.0
-		at.x = clampf(at.x, bounds.position.x + 7.0, bounds.end.x - w - 7.0)
-	var box := Rect2(at - Vector2(5, fs + 1), Vector2(w + 10, fs + 7))
+	var box := objective_plate(c, rad, name, bounds)
 	ci.draw_style_box(MenuKit.soft(Color(0.04, 0.05, 0.05, 0.86), Color(col, 0.45), 2), box)
-	ci.draw_string(f, at, name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+	ci.draw_string(f, box.position + Vector2(5, fs + 1), name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 	return box
+
+
+## Where an objective's name plate goes: over the outline, or under it
+## where there is no room over it, and inside `bounds` (when given). Known
+## before anything is drawn, so other marks can be set clear of it.
+static func objective_plate(c: Vector2, rad: Vector2, name: String, bounds: Rect2 = Rect2()) -> Rect2:
+	var fs := 13
+	var w := UiKit.caps().get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var at := Vector2(c.x - w * 0.5, c.y - rad.y - 10.0)
+	if bounds.size.x > 0.0:
+		if at.y - float(fs) - 3.0 < bounds.position.y:
+			at.y = c.y + rad.y + float(fs) + 10.0
+		at.x = clampf(at.x, bounds.position.x + 7.0, bounds.end.x - w - 7.0)
+	return Rect2(at - Vector2(5, fs + 1), Vector2(w + 10, fs + 7))
 
 
 ## An axis of advance: a broad hollow arrow along pts (two side lines and an
@@ -157,19 +170,20 @@ static func axis(ci: CanvasItem, pts: PackedVector2Array, width: float, col: Col
 static func route(ci: CanvasItem, pts: PackedVector2Array, col: Color, width: float = 3.0) -> void:
 	if pts.size() < 2:
 		return
-	ci.draw_polyline(pts, HALO, width + 3.0, true)
+	ci.draw_polyline(pts, Color(0.02, 0.028, 0.032, 0.45), width + 1.6, true)
 	ci.draw_polyline(pts, col, width, true)
 	var tip := pts[pts.size() - 1]
 	var d := (tip - pts[pts.size() - 2]).normalized()
 	var nv := Vector2(-d.y, d.x)
-	var head := PackedVector2Array([tip - d * 13.0 + nv * 8.0, tip, tip - d * 13.0 - nv * 8.0])
-	ci.draw_polyline(head, HALO, width + 3.0, true)
+	var head := PackedVector2Array([tip - d * 10.0 + nv * 6.0, tip, tip - d * 10.0 - nv * 6.0])
+	ci.draw_polyline(head, Color(0.02, 0.028, 0.032, 0.45), width + 1.6, true)
 	ci.draw_polyline(head, col, width, true)
 
 
 ## A phase line: a line across the ground with its name at both ends.
-static func phase_line(ci: CanvasItem, a: Vector2, b: Vector2, name: String, col: Color) -> void:
-	MenuKit.dashed(ci, a, b, Color(col, 0.85), 1.6, 10.0)
+static func phase_line(ci: CanvasItem, a: Vector2, b: Vector2, name: String, col: Color, line: bool = true) -> void:
+	if line:
+		MenuKit.dashed(ci, a, b, Color(col, 0.85), 1.6, 10.0)
 	var f := UiKit.caps()
 	var label := "PL " + name
 	for k in 2:

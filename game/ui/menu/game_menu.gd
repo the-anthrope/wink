@@ -469,7 +469,7 @@ func loadout(level_key: String, figures: bool, score: bool) -> VBoxContainer:
 			levels[i].chosen = i == l
 			levels[i].queue_redraw()
 		var lv: Dictionary = Tables.AI_LEVELS[l]
-		note.text = "Score ×%s" % _pct(Campaign.DIFFICULTY_SCORE_PCT[l]) if score else ""
+		note.text = "SCORE ×%s" % _pct(Campaign.DIFFICULTY_SCORE_PCT[l]) if score else ""
 		note.visible = score
 		var nums := ["%d%%" % int(lv.get("damage", 100)), "%d%%" % int(lv.get("income", 100)),
 			"%d%%" % int(lv.get("player_income", 100)), UiKit.money(int(lv.get("player_start", 0)))]
@@ -540,7 +540,7 @@ func loadout(level_key: String, figures: bool, score: bool) -> VBoxContainer:
 func _segment_bar() -> PanelContainer:
 	var seg := PanelContainer.new()
 	# A recessed track: the parts read as one control, each with its edge.
-	var sb: StyleBoxFlat = MenuKit.soft(Color(0.055, 0.063, 0.07, 0.72), Color(0.2, 0.22, 0.235), 3).duplicate()
+	var sb: StyleBoxFlat = MenuKit.soft(Color(0.04, 0.047, 0.053, 0.78), Color(0, 0, 0, 0), 3, 0).duplicate()
 	sb.set_content_margin_all(0.0)
 	seg.add_theme_stylebox_override("panel", sb)
 	var row := HBoxContainer.new()
@@ -618,7 +618,7 @@ func _open_modal() -> void:
 	var copy := BackBufferCopy.new()
 	copy.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
 	_modal.add_child(copy)
-	_modal.add_child(UiKit.backdrop(0.5, 0.4, 1.6, 0.3))
+	_modal.add_child(UiKit.backdrop(0.78, 0.7, 1.8, 0.4))
 	var catcher := _full(Control.new())
 	catcher.mouse_filter = Control.MOUSE_FILTER_STOP
 	catcher.gui_input.connect(func(e: InputEvent) -> void:
