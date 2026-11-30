@@ -213,6 +213,7 @@ var _res_group: int = 0
 var _res_pick: int = -1
 var _res_paused := false               ## The screen paused the battle (and resumes it on closing).
 var _res_tick := 0.0
+var _res_seen: int = 0                 ## _res_sig() when the research screen was last drawn.
 var _figs: Control                     ## The figures screen (a pill's page) while open.
 var _figs_key: String = "funds"        ## Its page: funds, power, units or time.
 var _figs_paused := false              ## The screen paused the battle (and resumes it on closing).
@@ -1831,8 +1832,7 @@ func _fill_intel() -> void:
 	if rows == _intel_last:
 		return
 	_intel_last = rows.duplicate(true)
-	for ch in _intel_list.get_children():
-		ch.queue_free()
+	_clear_box(_intel_list)
 	var section := ""
 	var body: VBoxContainer
 	var summary: HBoxContainer
@@ -2346,6 +2346,15 @@ func _radio_held() -> bool:
 	return Rect2(Vector2.ZERO, r.end + Vector2(24, 24)).intersects(_coach.target)
 
 
+## Empties a list at once: its rows leave the tree now and are freed after.
+## Freeing alone leaves the old rows standing for a frame beside the new
+## ones, which the layout then shows as a flicker.
+func _clear_box(box: Node) -> void:
+	for ch in box.get_children():
+		box.remove_child(ch)
+		ch.queue_free()
+
+
 func _update_objectives(m: Mission) -> void:
 	# Objectives: rebuilt only when something changed.
 	var timer_left := -1
@@ -2355,8 +2364,7 @@ func _update_objectives(m: Mission) -> void:
 	if sig == _obj_sig:
 		return
 	_obj_sig = sig
-	for c in _obj_list.get_children():
-		c.queue_free()
+	_clear_box(_obj_list)
 	var head := UiKit.caption("Objectives", 13, UiKit.DIM)
 	_obj_list.add_child(head)
 	for o: Dictionary in m.objectives:
@@ -3088,7 +3096,8 @@ func _draw_shouts() -> void:
 		_res_tick += get_process_delta_time()
 		if _res_tick > 0.5:
 			_res_tick = 0.0
-			_fill_research_screen()
+			if _res_sig() != _res_seen:
+				_fill_research_screen()
 	if _shouts.is_empty():
 		return
 	var wd := battle.world
@@ -3368,9 +3377,7 @@ func _fill_figures() -> void:
 		tb.active = key == _figs_key
 		tb.queue_redraw()
 	for box: Control in [_figs_list, _figs_detail, _figs_action]:
-		for ch in box.get_children():
-			box.remove_child(ch)
-			ch.queue_free()
+		_clear_box(box)
 	for pg: Array in FIG_PAGES:
 		if String(pg[0]) == _figs_key:
 			_figs_title.text = String(pg[1])
@@ -3919,9 +3926,17 @@ func _res_state(r: int) -> int:
 	return 0
 
 
+## What the research screen shows, as one number: it is drawn again only
+## when this changes.
+func _res_sig() -> int:
+	var wd := battle.world
+	return [wd.tick, wd.s_money[battle.side], wd.s_research[battle.side], _res_group, _res_pick, _res_lab(), get_viewport_rect().size].hash()
+
+
 func _fill_research_screen() -> void:
 	if _res == null or not _res.visible:
 		return
+	_res_seen = _res_sig()
 	var wd := battle.world
 	var side := battle.side
 	for g in _res_tabs.size():
@@ -3942,8 +3957,7 @@ func _fill_research_screen() -> void:
 		_res_status.add_theme_color_override("font_color", UiKit.AMBER)
 	else:
 		_res_status.add_theme_color_override("font_color", UiKit.CYAN)
-	for ch in _res_grid.get_children():
-		ch.queue_free()
+	_clear_box(_res_grid)
 	_res_grid.columns = 3 if get_viewport_rect().size.x > 1000.0 else 2
 	for r in Tables.RESEARCH.size():
 		if int(Tables.RESEARCH[r]["group"]) != _res_group or not wd.research_allowed(side, r):
@@ -3969,10 +3983,8 @@ func _fill_research_screen() -> void:
 ## The chosen project in full: picture, what it does, price, time, what it
 ## needs, and START RESEARCH (or why it cannot start).
 func _fill_research_detail() -> void:
-	for ch in _res_detail.get_children():
-		ch.queue_free()
-	for ch in _res_action.get_children():
-		ch.queue_free()
+	_clear_box(_res_detail)
+	_clear_box(_res_action)
 	if _res_pick < 0:
 		_res_detail.add_child(UiKit.label("Pick a project to read about it.", 17, UiKit.DIM))
 		return
@@ -4033,6 +4045,10 @@ func _fill_research_detail() -> void:
 	go.disabled = st != 0 or why != ""
 	go.pressed.connect(func() -> void:
 		battle.research(r)
+		# The battle stands still behind this screen: the order takes effect
+		# now, as the next step would first, so the screen shows it.
+		if battle.paused:
+			battle.world.apply_orders()
 		battle.note_ui("research_started")
 		_fill_research_screen())
 	_res_action.add_child(go)

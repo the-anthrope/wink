@@ -8,6 +8,7 @@ extends SceneTree
 ## Actions: research (a lab, a project under way, the research screen open), build (open the build tab),
 ## figures=<funds|power|units|time> (the features set-up, then that pill's page open),
 ## sel / selgroup (the whole force selected; selgroup saves it as group II first),
+## pause (the pause menu open),
 ## place (the build tab with a power plant being placed),
 ## hold (open the long-hold menu on the High Command, or the first building),
 ## wall (the long-hold menu on a wall), unpower (remove your power plants),
@@ -22,6 +23,13 @@ var _at := 4.0
 var _path := ""
 var _action := ""
 var _done_action := false
+var _burst := 0
+var _burst_done := 0
+var _frames: Array[Image] = []
+var _skipped := 0
+var _watch := 0.0
+var _seen := {}      ## Control's instance id -> [last state, times it changed, times it went back to the state before, what it is]
+var _watch_frames := 0
 var _battle: Battle
 var _id := ""
 
@@ -33,6 +41,11 @@ func _init() -> void:
 	_at = float(args[2]) if args.size() > 2 else 4.0
 	_action = args[3] if args.size() > 3 else ""
 	_id = id
+	for a in args:
+		if a.begins_with("--burst="):
+			_burst = int(a.trim_prefix("--burst="))
+		if a.begins_with("--watch="):
+			_watch = float(a.trim_prefix("--watch="))
 	Input.emulate_touch_from_mouse = false
 
 
@@ -61,6 +74,35 @@ func _process(dt: float) -> bool:
 	if not _done_action and _t > _at * 0.5:
 		_done_action = true
 		_act()
+	if _t > _at and _watch > 0.0:
+		# --watch=SECONDS: every control of the HUD is watched; those whose
+		# place, size or visibility keeps changing are listed (a flicker).
+		_watch_step()
+		if _t < _at + _watch:
+			return false
+		_watch_report()
+		return true
+	if _t > _at and _burst > 0:
+		# --burst=N: N frames one after another (out-00.png ...), to look
+		# for anything that flickers from frame to frame.
+		# Kept in memory and written at the end: writing a picture takes long
+		# enough to make the next frame a late one.
+		# (Every frame while something may be changing: a frame that differs
+		# from the one before and the one after it is the flicker looked for.)
+		_frames.append(root.get_viewport().get_texture().get_image())
+		if _frames.size() > 3 and _frames[_frames.size() - 2].get_data() == _frames[_frames.size() - 3].get_data() 				and _frames[_frames.size() - 1].get_data() == _frames[_frames.size() - 2].get_data():
+			# Three alike in a row: nothing is happening, keep only one of them.
+			_frames.remove_at(_frames.size() - 2)
+			_skipped += 1
+			if _skipped < _burst * 40:
+				return false
+		_burst_done = _frames.size()
+		if _burst_done < _burst:
+			return false
+		for k in _frames.size():
+			_frames[k].save_png("%s-%02d.png" % [_path.trim_suffix(".png"), k])
+		print("saved ", _frames.size(), " frames (", _skipped, " unchanged ones left out) over ", snappedf(_t - _at, 0.01), " s")
+		return true
 	if _t > _at:
 		root.get_viewport().get_texture().get_image().save_png(_path)
 		print("saved ", _path)
@@ -111,6 +153,8 @@ func _act() -> void:
 			_battle.select_army()
 		return
 	match _action:
+		"pause":
+			_battle.hud._show_pause()
 		"sel", "selgroup":
 			# The whole force selected (saved as group II for "selgroup").
 			_battle.select_army()
@@ -215,3 +259,46 @@ func _act() -> void:
 			_battle.over = true
 			_battle._make_report(won)
 			_battle.hud.show_end(won)
+
+
+func _watch_step() -> void:
+	_watch_frames += 1
+	var stack: Array[Node] = [_battle.hud]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for ch in n.get_children():
+			stack.append(ch)
+		var c := n as Control
+		if c == null:
+			continue
+		var state := [c.is_visible_in_tree(), c.global_position.round(), c.size.round()]
+		var key := c.get_instance_id()
+		if not _seen.has(key):
+			var what := c.get_class()
+			if c is Label:
+				what += " '" + (c as Label).text.left(24) + "'"
+			_seen[key] = [state, 0, 0, what, []]
+			continue
+		var rec: Array = _seen[key]
+		if rec[0] != state:
+			rec[1] += 1
+			if rec[4].size() >= 2 and rec[4][rec[4].size() - 2] == state:
+				rec[2] += 1
+			rec[4].append(state)
+			if rec[4].size() > 6:
+				rec[4].pop_front()
+			rec[0] = state
+
+
+func _watch_report() -> void:
+	print("watched ", _seen.size(), " controls for ", _watch_frames, " frames")
+	var rows: Array = []
+	for key: int in _seen:
+		var rec: Array = _seen[key]
+		if int(rec[2]) >= 2:
+			rows.append([int(rec[2]), int(rec[1]), String(rec[3]), rec[4]])
+	rows.sort_custom(func(a: Array, b: Array) -> bool: return int(a[0]) > int(b[0]))
+	for r: Array in rows.slice(0, 25):
+		print("  back-and-forth ", r[0], " (changes ", r[1], "): ", r[2], "  ", r[3].slice(-3))
+	if rows.is_empty():
+		print("  nothing goes back and forth")

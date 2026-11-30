@@ -823,6 +823,13 @@ func order_rally(side: int, b: int, x: int, y: int) -> void:
 	issue([OR_RALLY, side, b, x, y])
 
 
+## Applies the orders that are waiting, as the next step would before
+## anything else: for an order given while the battle stands still (the
+## research screen), so what it changes can be shown at once.
+func apply_orders() -> void:
+	_apply_orders()
+
+
 func _apply_orders() -> void:
 	if _pending.is_empty():
 		return
